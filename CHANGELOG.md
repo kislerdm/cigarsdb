@@ -1,3 +1,31 @@
+## 0.5.0 - 2026-11-23
+
+### Added
+
+- Added package `extract/cigarcentury` to extract data from cigarcentury.com, including the specialized ratings, colour, box-pressed flag and flavour profile.
+- Added package `extract/cigargeeks` to extract data from cigargeeks.com, with retries and back-off delays for pages that return no data.
+- Added the Neo4j storage client (`storage/neo4j`) and the `cmd/upsertdb` command to upsert the JSON records into the graph database; maps are serialised as JSON node parameters.
+- Added the `wbulk` command line flag (default `true`) to overwrite records in bulk for every fetched page.
+- Added the `Color` and `SpecializedRatings` attributes to the cigar record.
+- Added the `transform/dimension` package with country, format, tobacco type and string normalisation.
+- Added the knowledge graph data model (`graph-model.json`, `graph-model.png`) to the README.
+- Added the landing page under `website/` and the GitHub Actions workflow to deploy it to GitHub Pages.
+- Added the `db` git submodule pointing to the `data` branch.
+
+### Changed
+
+- **[BREAKING]** The storage `Write` method now accepts a slice of records and returns a slice of IDs; `WriteBulk`, `Seek` and the `Seeker` interface were removed.
+- **[BREAKING]** The wrapper, binder and filler tobacco variety and property attributes changed from a string to a list of strings. JSON keys are now camel-cased, e.g. `BinderTobaccoVariety` is now `binderTobaccoVariety`.
+- The record ID in the `fs` storage is now derived from the name, brand and URL, so records with the same name no longer collide.
+- The page counter advances only after records were fetched; an empty page triggers a cool-off delay before the next request.
+- Records are written to the destination only when the page was processed without errors.
+- Added a 5-second delay between page requests to avoid overloading the source websites.
+- Upgraded `actions/setup-go` to v5.3.0 and `golangci/golangci-lint-action` to v6.5.0; updated the linter configuration.
+
+### Fixed
+
+- Fixed the `noblego.de` extraction of the wrapper tobacco variety when the attribute is absent.
+
 ## 0.4.1 - 2025-02-15
 
 ### Added
