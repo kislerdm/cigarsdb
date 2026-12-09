@@ -1,9 +1,42 @@
 # Cigars Database
 
+**The product**: a comprehensive search engine to find the best conditions to enjoy a cigar.
+
+_Entities_:
+- Cigar
+- Manufacturer
+- Factory
+- Beverage
+- Food
+- Place
+- Condition
+- DataSource
+- MediaSource
+- ReviewSource
+
+_Features_:
+* Search:
+  - by name
+  - by manufacturer
+  - by flavour profile
+  - by vitola
+  - by tobacco country
+  - by pairing
+  - by smoking duration
+  - by place to smoke
+
+* Profile:
+  * Comprehensive details based on the `Cigar` entity
+  * with reviews, blogs, forums and social media posts that depict that cigar
+
 The repo contains the application to extract and persist the information describing cigars from various sources:
 
 - nobelgo.de
 - cigarworld.de
+
+## Data collection
+
+
 
 ## Cigar attributes
 
@@ -39,16 +72,3 @@ The repo contains the application to extract and persist the information describ
 
 ## Knowledge graph data model
 
-![graph-model](graph-model.png)
-
-## TODO
-
-- [] complete data extraction from cigargeeks.com
-  - pages left: 
-    - [x] 39
-    - [] re-fetch from p. 6 to p. 39
-- [] extract data from www.cigarcentury.com:
-  - Get the page https://www.cigarcentury.com/en/cigars?page=473.
-  - Extract all cigars URL.
-  - Get cigar profiles using extracted URLs.
-  - Save.
