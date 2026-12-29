@@ -1,74 +1,345 @@
-# Cigars Database
+# cigarsdb - Cigars Database
 
-**The product**: a comprehensive search engine to find the best conditions to enjoy a cigar.
+A comprehensive cigars knowledge graph to learn about cigars and find which cigar where and with which beverage or food you will enjoy it the most.
 
-_Entities_:
-- Cigar
-- Manufacturer
-- Factory
-- Beverage
-- Food
-- Place
-- Condition
-- DataSource
-- MediaSource
-- ReviewSource
+## Features
 
-_Features_:
-* Search:
-  - by name
-  - by manufacturer
-  - by flavour profile
-  - by vitola
-  - by tobacco country
-  - by pairing
-  - by smoking duration
-  - by place to smoke
+### Search and Filtering
 
-* Profile:
-  * Comprehensive details based on the `Cigar` entity
-  * with reviews, blogs, forums and social media posts that depict that cigar
+_Classical_:
 
-The repo contains the application to extract and persist the information describing cigars from various sources:
+- by name
+- by manufacturer
+- by flavor profile
+- by vitola
+- by tobacco country
+- by pairing
+- by smoking duration
+- by place to smoke
 
-- nobelgo.de
-- cigarworld.de
+_Chat-bot_ for interactive search. For instance, the user may ask to find a stick to enjoy after light lunch on a crisp winter afternoon on the porch of the châlet in the Alps. The user will be able to rank the recommendation and provide a feedback and suggestion.
 
-## Data collection
+### Cigar Profile
 
+- Comprehensive cigar overview:
+  - Characteristics;
+  - Description;
+  - History.
+- Pairing recommendations;
+- Recommendations for where (in part, at the beach) and when (after dinner, on a Sunny day, or rainy afternoon) to enjoy a stick.
+- Reviews, blogs, forums, and social media posts that depict that cigar.
+- Where to buy and price history.
 
+### Manufacturer Profile
 
-## Cigar attributes
+- History.
+- Info about the manufacturer's plants and tobacco farms.
+- Blend masters.
+- List of available cigar series.
 
-| Category       | Attribute                | Comment                                                                                                              | Example                                                                                                                                                                                                                          |                                                    nobelgo.de                                                     |                                        cigarworld.de                                         |
-|:---------------|:-------------------------|:---------------------------------------------------------------------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------:|:--------------------------------------------------------------------------------------------:|
-| Identification | Name                     | Cigar name.                                                                                                          | No. 2                                                                                                                                                                                                                            |                                                         ✅                                                         |                                              ✅                                               |
-| Identification | URL                      | Link to the data source.                                                                                             | https://www.cigarworld.de/en/zigarren/cuba/regulares/montecristo-no-2-01007_45                                                                                                                                                   |                                                         ✅                                                         |                                              ✅                                               |
-| Identification | Brand                    | Manufacturer brand.                                                                                                  | Montecristo                                                                                                                                                                                                                      |                                                         ✅                                                         |                                              ✅                                               |
-| Identification | Series                   | Cigar's series.                                                                                                      | -                                                                                                                                                                                                                                |                                                         ✅                                                         |                                              ✅                                               |
-| Shape          | Format                   | The cigar's format.                                                                                                  | Pirámides                                                                                                                                                                                                                        |                                                         ✅                                                         |                                              ✅                                               |
-| Shape          | Ring                     | The cigar's ring gauge in 64th of the inch.                                                                          | 52                                                                                                                                                                                                                               |                                                         ✅                                                         |                                              ✅                                               |
-| Shape          | Diameter                 | The cigar's ring gauge in mm.                                                                                        | 20.6                                                                                                                                                                                                                             |                                                         ✅                                                         |                                              ✅                                               |
-| Shape          | Length_in                | The cigar's length in inches.                                                                                        | 6.14                                                                                                                                                                                                                             |                                                         ✅                                                         |                                              ✅                                               |
-| Shape          | Length_mm                | The cigar's length in mm.                                                                                            | 156                                                                                                                                                                                                                              |                                                         ✅                                                         |                                              ✅                                               |
-| Manufacturing  | ManufactureOrigin        | The manufacturing country of origin.                                                                                 | Cuba                                                                                                                                                                                                                             |                                                         ✅                                                         |                                              ✅                                               |
-| Manufacturing  | IsBoxpressed             | Indicates if cigar is manufactured using the box-press technology.                                                   | No                                                                                                                                                                                                                               |  ✅<br/>potentially, it may be extracted from the details page:<br/>the selector `li.product-attribute-cig_form`   |                                              ✅                                               |
-| Manufacturing  | TypeOfManufacturing      | How the cigar was manufactured. Find details [here](https://www.cigarworld.de/en/zigarrenlexikon/totalmente-a-mano). | TAM                                                                                                                                                                                                                              |                                                         ❌                                                         |                                              ✅                                               |
-| Manufacturing  | Maker                    | Cigar maker, or blender who created the cigar.                                                                       | AJ Fernandez                                                                                                                                                                                                                     |                                                         ✅                                                         |                                              ❌                                               |
-| Manufacturing  | Construction             | Cigar's construction type.                                                                                           | Longfiller                                                                                                                                                                                                                       |                                                         ✅                                                         |                                              ❌                                               |
-| Manufacturing  | IsDiscontinued           | Indicates is the cigar is no longer in making.                                                                       | No                                                                                                                                                                                                                               |                                                         ❌                                                         | ✅<br/> use the selector `div.text-danger` and search for the div text "Product discontinued" |
-| Blend          | BinderOrigin             | The binder's countries of origin.                                                                                    | Cuba                                                                                                                                                                                                                             |                                                         ✅                                                         |                                              ✅                                               |
-| Blend          | WrapperOrigin            | The wrapper's countries of origin.                                                                                   | Cuba                                                                                                                                                                                                                             |                                                         ✅                                                         |                                              ✅                                               |
-| Blend          | FillerOrigin             | The wrapper's countries of origin.                                                                                   | Cuba                                                                                                                                                                                                                             |                                                         ✅                                                         |                                              ✅                                               |
-| Blend          | IsFlavoured              | Indicates if cigar is flavoured.                                                                                     | No                                                                                                                                                                                                                               | ❌<br/>potentially, it may be extracted from the details page:<br/>the selector `li.product-attribute-cig_special` |                                              ✅                                               |
-| Blend          | AromaProfileManufacturer | Array of aroma flavours according to the data source / website.                                                      | Wood, Pepper                                                                                                                                                                                                                     |                                                         ✅                                                         |                                              ❌                                               |
-| Blend          | AromaProfileCommunity    | Aroma flavours with their weights from 0 to 1 according to the community.                                            | {<br/>"Wood":0.12,<br/>"Pepper":0.06,<br/>"Grass":0.06,<br/>"Fruit":0.06,<br/>"Cream":0.1,<br/>"Sweet":0.08,<br/>"Nut":0.08,<br/>"Chocolate":0.08,<br/>"Coffee":0.12,<br/>"Toast":0.08,<br/>"Leather":0.06,<br/>"Soil":0.1<br/>} |                                                         ❌                                                         |                                              ✅                                               |
-| Blend          | WrapperType              | The wrapper leaf type.                                                                                               | Sun Grown                                                                                                                                                                                                                        |                                                         ✅                                                         |                                              ❌                                               |
-| Blend          | AdditionalNotes          | Additional info.                                                                                                     | Barrel-aged leafs                                                                                                                                                                                                                |                                                         ✅                                                         |                                              ❌                                               |
-| Experience     | SmokingDuration          | An estimation of the smoking duration in min.                                                                        | 84 min / 49 to 90 min                                                                                                                                                                                                            |                                                         ✅                                                         |                                              ✅                                               |
-| Experience     | Strength                 | How strong the cigar is.                                                                                             | strong                                                                                                                                                                                                                           |                                                         ✅                                                         |                                              ❌                                               |
-| Experience     | FlavourStrength          | How strong the cigar's aroma is.                                                                                     | strong                                                                                                                                                                                                                           |                                                         ✅                                                         |                                              ❌                                               |
-| Purchase       | Price                    | Purchasing price in Euro per cigar.                                                                                  | 24.2                                                                                                                                                                                                                             |                                                         ✅                                                         |                                              ✅                                               |
+## Architecture
 
-## Knowledge graph data model
+### Data Extraction
 
+```mermaid
+C4Container
+    title Data collection from the "Data SourceX" container diagram
+    Container_Ext(website, "Raw Data Source X", "Website", "Contains the raw source data")
+    Container(extractor, "Collector", "GitHub Actions Runner", "Retrieves the data from a single data source, standardizes and writes them on disk.")
+    ContainerDb(sourceDb, "Data Source X", ".rl file, GitHub Actions Runner FS", "Preserves standardized data from a single data source.")
+    Container(injectionRepoSync, "Synchronizer", "aws s3sync client, GitHub Actions Runner", "Sync the data with the s3 object.")
+    ContainerDb(sourceDbRepo, "Data Source X", "aws s3", "Versions standardized data from a single data source.")
+    Rel(extractor, website, "Reads from", "sync / HTTPS, html, json")
+    Rel(extractor, sourceDb, "Reads from / Writes to", "sync / syscall, *.rl - neo4j compatible")
+    Rel(injectionRepoSync, sourceDb, "Reads from / Writes to", "sync / HTTPS, AWS SDK")
+    Rel(injectionRepoSync, sourceDbRepo, "Reads from / Writes to", "sync / HTTPS, AWS SDK")
+```
+
+_Modus operandi_:
+
+1. The execution thread is started on schedule, it runs in the environment of the Ubuntu GitHub Actions runner.
+2. The `aws s3client` synchronizes the sourceX.rl from `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl` to the runner's filesystem `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
+3. The `extractor` located at `file://knowledgeGraph/extract/cigar/{{sourceX}}/` fetches raw data from the "Raw Data Source X" system, normalizes them and stores to `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
+4. The `aws s3client` synchronizes the sourceX.rl from the runner's filesystem `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl` to `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl`.
+
+### Data Vault
+
+```mermaid
+C4Container
+    title Data merging container diagram
+    ContainerDb(sourceDbRepo, "Data Source X", "aws s3", "Updated data snapshot from the Data Source X.")
+    ContainerQueue(pipe, "Queue", "AWS SQS", "Queues which individual Data Source X to merge next.")
+    ContainerDb(vault, "Data Vault", "aws s3", "Persist and versions the data vault.")
+    Container(agg, "Merger", "Rust, AWS Lambda", "Merges every individual Data Source X into the Data Vault main.rl.")
+    Rel(sourceDbRepo, pipe, "Queues", "sync / HTTPS")
+    Rel(agg, pipe, "Dequeues", "sync / HTTPS")
+    Rel(agg, sourceDbRepo, "Reads from", "sync / HTTPS, AWS SDK")
+    Rel(agg, vault, "Reads from / Writes to", "sync / HTTPS, AWS SDK")
+```
+
+_Modus operandi_:
+
+1. The execution thread is started upon completion of the upload of the individual Data Source X to `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl`.
+2. AWS S3 publishes the message with the individual Data Source X URI, `{"uri":"s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl"}`, to the AWS SQS topic `org.cigarsdb.KnowledgeGraph.IndividualDataSourceCollected`.
+3. The merger system is invoked upon notification by AWS SQS.
+4. Check the tag `writeLock` of the object `s3://org.cigarsdb/knowledgeGraph/vault.rl`. Terminate if set to `true`, otherwise, continue.
+5. Set the tag `writeLock` of the object `s3://org.cigarsdb/knowledgeGraph/vault.rl` to `true`.
+6. Read `s3://org.cigarsdb/knowledgeGraph/vault.rl` to `/tmp/destination.rl`.
+7. Read the source data from URI defined in the SQS message to `/tmp/{{sourceX}}.rl`.
+8. Merge the data from `/tmp/{{sourceX}}.rl` to `/tmp/destination.rl`.
+9. Sync the vault data to `s3://org.cigarsdb/knowledgeGraph/vault.rl`.
+10. Remove the tag `writeLock` from the object `s3://org.cigarsdb/knowledgeGraph/vault.rl`. **The tag is removed in an unhappy exec path**.
+
+### Data Distribution
+
+```mermaid
+C4Container
+    title Data distribution container diagram
+    Person(user, "User")
+    System_Ext(client, "Rest, or MCP Client")
+    System_Ext(webClient, "Webbrowser")
+    System(dns, "Cloudflair DNS")
+    System_Boundary(websiteServer, "GitHub Pages") {
+      Container(webSite, "Webclient", "httml, js, wasm", "The webUI.")
+    }
+    System_Boundary(serv, "Server") {
+      Container(gw, "API Gateway", "AWS Gateway", "Routes the requests.")
+      Container(api, "Server", "Rust, AWS Lambda", "Handles communication with clients to distribute the data.")
+      ContainerDb(vault, "Data Vault", "aws s3", "Persist and versions the data vault.")
+      ContainerDb(transactionalDb, "Transactional Data", "Postgres, Neon", "Persist the users transactions data, e.g., their feedback on recommendations.")
+    }
+
+    Rel(user, webClient, "Uses", "sync / HTTPS")
+    Rel(client, dns, "Reads from", "sync / HTTPS")
+    Rel(webClient, dns, "Communicates with", "sync / HTTPS")
+    Rel(dns, gw, "Forwrards to", "sync / HTTPS")
+    Rel(dns, websiteServer, "Forwrards to", "sync / HTTPS")
+    Rel(gw, api, "Routes to", "sync / HTTPS")
+    Rel(api, vault, "Sync with", "async / AWS SDK")
+    Rel(api, transactionalDb, "Writes to / Reads from", "sync / Postgres driver")
+```
+
+### API
+
+TODO
+
+### AuthN/Z
+
+TODO
+
+## Data Model
+
+### The Knowledge Graph
+
+The model defined the knowledge graph around the cigar experience.
+
+```yaml
+Nodes:
+  # where the data are coming from
+  Fact:
+    uuid: uuidV7
+    url: string, url
+    createdAt: Unix epoch, int64
+    gitSha: string, git state SHA that corresponds to the app that generated this data entry
+  # cigar's name, e.g., No. 2
+  CigarName:
+    v: string
+  # cigar's series, e.g., Gold Label
+  CigarSeries:
+    v: string
+  # cigar's brand, e.g., Montecristo
+  CigarBrand:
+    v: string
+  # manufacture factory, e.g., AJ Fernandez factory
+  CigarManufacturer:
+    v: string
+  # blend master, e.g., Eladio Díaz
+  CigarBlendMaster:
+    v: string
+  # e.g., Sun Grown
+  CigarTobaccoLeafType:
+    v: string
+  # if the tobacco was aged, e.g., '5 years', or '3-6 years'
+  CigarTobaccoAge:
+    v: string
+  # cigar's tobacco property, e.g., Sun Grown
+  CigarTobaccoProperty:
+    v: string
+  # blend flavor either reported by smokers, or indicated by the manufacturer
+  Flavor:
+    v: string
+  # cigar's geometry - length in millimeters
+  Length:
+    mm: float64
+  # cigar's ring gauge, e.g., 50, 42
+  RingGauge:
+    v: int
+  # cigar's format, e.g., perfecto, robusto
+  Vitola:
+    v: string
+  # cigar's strength in terms of nicotine: strong, medium, mild, mild-to-medium, medium-to-strong, very strong
+  CigarStrength:
+    v: string
+  # cigar's body in terms of flavor intensity: full-body, medium, mild, medium-to-full, mild-to-medium
+  CigarBody:
+    v: string
+  # image of a item
+  Image:
+    url: string, url
+    info: string
+  # country, e.g., where the cigar was manufactured, or where the tobacco grew
+  Country:
+    v: string
+  # cigar's price in a particular store
+  Price:
+    v: float64
+    originalCurrency: string
+    createdAt: Unix epoch, int64
+    shopName: string
+    # defines how many units correspond to the price, e.g., 1 - for a single cigar, or 20 - for a box of 20.
+    unit: int
+  # cigar, or food, or beverage flavour
+  Flavor:
+    v: string
+  # indicates if the cigar is box-pressed
+  CigarBoxpressed:
+  # indicates is the cigar is made of chopped, or mixed tabacco, a/k/a Cuban sandwich
+  CigarShortfiller:
+  # indicates if the product was discontinued
+  Discontinued:
+  # indicates if the product is flavored, e.g., rum infused
+  Flavored:
+  # link to a video
+  Video:
+    url: string, url
+    info: string
+  # free text description of a cigar, or brand
+  Description:
+    v: string
+  # free text review
+  Review:
+    v: string
+  # beverage name, e.g, Coke Zero
+  BeverageName:
+    v: string
+  # brand name of a beverage, e.g, Coca-Cola, or Aberlour
+  BeverageBrand:
+    v: string
+  # beverage's strength in terms of ABV
+  BeverageStrength:
+    v: string
+  # beverage's body in terms of flavor intensity and mouthfeel
+  BeverageBody:
+    v: string
+  # food, e.g., dark chocolate 80%
+  FoodName:
+    v: string
+  # food brad, e.g., Lindt
+  FoodBrand:
+    v: string
+  # food's strength in terms of pungency, spiciness, acidity
+  FoodStrength:
+    v: string
+  # food's body in terms of richness, viscosity, chewiness
+  FoodBody:
+    v: string
+  # place to enjoy the cigar, e.g., sea side, or tropical forest, or on-a-go
+  Place:
+    v: string
+  # weather to enjoy the cigar, e.g., sunny, or rainy day
+  WeatherCondition:
+    v: string
+
+Edges:
+  - Fact-[:id]->CigarName
+  - Fact-[:id]->CigarSeries
+  - Fact-[:id]->CigarBrand
+  - Fact-[:id]->BeverageBrand
+  - Fact-[:id]->BeverageName
+  - Fact-[:id]->FoodBrand
+  - Fact-[:id]->FoodName
+  - Fact-[:manufacturing]->CigarManufacturer
+  - Fact-[:manufacturing]->CigarBlendMaster
+  - Fact-[:manufacturing]->Country
+  - Fact-[:manufacturing]->Discontinued
+  - Fact-[:manufacturing]->CigarShortfiller
+  - Fact-[:manufacturing]->Flavored
+  - Fact-[:wrapper]->CigarTobaccoLeafType
+  - Fact-[:binder]->CigarTobaccoLeafType
+  - Fact-[:filler]->CigarTobaccoLeafType
+  - Fact-[:wrapper]->CigarTobaccoProperty
+  - Fact-[:binder]->CigarTobaccoProperty
+  - Fact-[:filler]->CigarTobaccoProperty
+  - Fact-[:binder]->CigarTobaccoProperty
+  - Fact-[:filler]->CigarTobaccoProperty
+  - Fact-[:wrapper]->CigarTobaccoProperty
+  - Fact-[:binder]->CigarTobaccoAge
+  - Fact-[:filler]->CigarTobaccoAge
+  - Fact-[:wrapper]->CigarTobaccoAge
+  - Fact-[:wrapper]->Country
+  - Fact-[:binder]->Country
+  - Fact-[:filler]->Country
+  - Fact-[:wrapper]->CigarTobaccoAge
+  - Fact-[:binder]->CigarTobaccoAge
+  - Fact-[:filler]->CigarTobaccoAge
+  - Fact-[:withTobacco]->CigarTobaccoProperty
+  - Fact-[:withTobacco]->CigarTobaccoAge
+  - Fact-[:shape]->Length
+  - Fact-[:shape]->RingGauge
+  - Fact-[:shape]->Vitola
+  - Fact-[:shape]->CigarBoxpressed
+  - Fact-[:experience]->Flavor
+  - Fact-[:experience]->CigarStrength
+  - Fact-[:experience]->CigarBody
+  - Fact-[:experience]->Flavor
+  - Fact-[:experience]->Place
+  - Fact-[:experience]->WeatherCondition
+  - Fact-[:experience]->BeverageStrength
+  - Fact-[:experience]->BeverageBody
+  - Fact-[:experience]->FoodStrength
+  - Fact-[:experience]->FoodBody
+  - Fact-[:price]->Price
+  - Fact-[:media]->Image
+  - Fact-[:media]->Video
+  - Fact-[:textInfo]->Description
+  - Fact-[:textInfo]->Review
+  - Review-[:reviews]->CigarName
+  - Review-[:reviews]->CigarBrand
+  - Review-[:reviews]->CigarSeries
+  - Review-[:reviews]->BeverageName
+  - Review-[:reviews]->BeverageBrand
+```
+
+- Every edge has the system field `identifier` with uuidV7 set upon creation.
+- The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
+- The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.
+- The graph contains the system node `Commit` with the properties:
+  - `v`: string, provided by the system that mutates the database state, and corresponds to a run ID, e.g., data extraction run, or data aggregation run ID.
+  - `createdAt`: int64, creation timestamp as Unix epoch.
+- The graph contains the following system edges that connect the system node `Commit` with the knowledge graph nodes:
+  - `nodeCreated`: indicates that a knowledge graph's node was created.
+  - `nodeDeleted`: indicates that a knowledge graph's node was deleted.
+  - `nodeUpdated`: indicates that a knowledge graph node's properties were modified. It keeps all the properties of the node before its mutation to allow rollback.
+  - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge.
+  - `edgeDeleted`: indicates that an edge between two knowledge graph's nodes was deleted. It connects the `Commit` node with the star and end nodes of the deleted edge.
+
+### Users Feedback
+
+TODO
+
+## Data Sources
+
+The data sources are listed in the file [sources.yaml](../).
+
+## Repo Structure
+
+```command-line
+.
+├── infrastructure <- contains the terraform manifest to provision the app infra
+├── knowledgeGraph <- the core: logic to maintain and distribute the data
+│   ├── adapter    <- framework that defines shared source and destination adapters
+│   ├── api        <- interface access to the data graph
+│   ├── extractor  <- apps to extract the data from a source and store it to a dedicated graph, one app per source
+│   └── merger     <- app to merge individual source's knowedge graphs into the main knowledge graph
+└── website        <- webclient app to provide a webUI to the knoweldge database
+```

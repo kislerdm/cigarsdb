@@ -1,3 +1,9 @@
+## Unreleased
+
+### Changed
+
+- Changed the project's design fundamentally.
+
 ## 0.5.0 - 2026-11-23
 
 ### Added

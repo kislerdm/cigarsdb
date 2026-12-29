@@ -1,0 +1,298 @@
+# 30 cigar catalogs, reference databases, and review publishers.
+# Empty detailFilters mean the detail-page marker still needs to be verified.
+# scrap from html pages
+html:
+-
+  url: https://www.noblego.de/
+  search: https://www.noblego.de/zigarren/?p={{page}}
+  detailFilters:
+    - class: product-image
+-
+  url: https://www.cigarworld.de/
+  search: https://www.cigarworld.de/zigarren
+  detailFilters: []
+-
+  url: https://www.cigars.com/
+  search: https://www.cigars.com/cigars-1/
+  detailFilters: []
+-
+  url: https://www.cigarsinternational.com/
+  search: https://www.cigarsinternational.com/cigars/
+  detailFilters: []
+-
+  url: https://www.famous-smoke.com/
+  search: https://www.famous-smoke.com/cigars
+  detailFilters: []
+-
+  url: https://www.jrcigars.com/
+  search: https://www.jrcigars.com/cigars/
+  detailFilters: []
+-
+  url: https://www.holts.com/
+  search: https://www.holts.com/cigars.html
+  detailFilters: []
+-
+  url: https://www.cigarpage.com/
+  search: https://www.cigarpage.com/
+  detailFilters: []
+-
+  url: https://mikescigars.com/
+  search: https://mikescigars.com/cigars
+  detailFilters: []
+-
+  url: https://www.bestcigarprices.com/
+  search: https://www.bestcigarprices.com/cigar-directory/cigars/
+  detailFilters: []
+-
+  url: https://atlanticcigar.com/
+  search: https://atlanticcigar.com/cigars/all-cigars/?page={{page}}&sort=bestselling
+  detailFilters: []
+-
+  url: https://www.neptunecigar.com/
+  search: https://www.neptunecigar.com/cigars
+  detailFilters: []
+-
+  url: https://www.smokeinn.com/
+  search: https://www.smokeinn.com/home.php
+  detailFilters: []
+-
+  url: https://www.smallbatchcigar.com/
+  search: https://www.smallbatchcigar.com/newproducts
+  detailFilters: []
+-
+  url: https://www.cigarplace.biz/
+  search: https://www.cigarplace.biz/cigar-place
+  detailFilters: []
+-
+  url: https://www.thompsoncigar.com/
+  search: https://www.thompsoncigar.com/cigars/
+  detailFilters: []
+-
+  url: https://www.cigarking.com/
+  search: https://www.cigarking.com/
+  detailFilters: []
+-
+  url: https://cigaroutlet.com/
+  search: https://cigaroutlet.com/
+  detailFilters: []
+-
+  url: https://foxcigar.com/
+  search: https://foxcigar.com/
+  detailFilters: []
+-
+  url: https://seriouscigars.com/
+  search: https://seriouscigars.com/
+  detailFilters: []
+-
+  url: https://www.cigarchief.com/
+  search: https://www.cigarchief.com/
+  detailFilters: []
+-
+  url: https://www.tampasweethearts.com/
+  search: https://www.tampasweethearts.com/cigars.aspx
+  detailFilters: []
+-
+  url: https://www.casademontecristo.com/
+  search: https://www.casademontecristo.com/cigars/handmade-cigars/
+  detailFilters: []
+# non-EU countries only
+-
+  url: https://www.cigarbid.com/
+  search: https://www.cigarbid.com/
+  detailFilters: []
+-
+  url: https://www.2guyscigars.com/
+  search: https://www.2guyscigars.com/
+  detailFilters: []
+-
+  url: https://www.davidoff.com/
+  search: https://www.davidoff.com/cigars/
+  detailFilters: []
+-
+  url: https://www.habanos.com/
+  search: https://www.habanos.com/en/brands/
+  detailFilters: []
+-
+  url: https://www.cigaraficionado.com/
+  search: https://www.cigaraficionado.com/ratingsandreviews
+  detailFilters: []
+-
+  url: https://cigar-coop.com/
+  search: https://cigar-coop.com/
+  detailFilters: []
+-
+  url: https://cigarinspector.com/
+  search: https://cigarinspector.com/
+  detailFilters: []
+
+# 20 beverage catalogs, review databases, and tasting references.
+-
+  url: https://www.whisky.de/
+  search: https://www.whisky.de/shop/Whisky/?pgNr={{page}}
+  detailFilters: []
+-
+  url: https://www.whisky.com/
+  search: https://www.whisky.com/whisky-database/database.html?preferred-language=en
+  detailFilters: []
+-
+  url: https://www.masterofmalt.com/
+  search: https://www.masterofmalt.com/whiskies/
+  detailFilters: []
+-
+  url: https://www.thewhiskyexchange.com/
+  search: https://www.thewhiskyexchange.com/c/40/whisky
+  detailFilters: []
+-
+  url: https://www.whiskybase.com/
+  search: https://www.whiskybase.com/whiskies/
+  detailFilters: []
+-
+  url: https://www.whiskyshop.com/
+  search: https://www.whiskyshop.com/whisky
+  detailFilters: []
+-
+  url: https://www.whiskyadvocate.com/
+  search: https://www.whiskyadvocate.com/ratings-reviews/
+  detailFilters: []
+-
+  url: https://whiskymag.com/
+  search: https://whiskymag.com/reviews/
+  detailFilters: []
+-
+  url: https://distiller.com/
+  search: https://distiller.com/spirits/whiskey
+  detailFilters: []
+-
+  url: https://scotchwhisky.com/
+  search: https://scotchwhisky.com/whiskypedia/
+  detailFilters: []
+-
+  url: https://www.scotch-whisky.org.uk/
+  search: https://www.scotch-whisky.org.uk/insights/
+  detailFilters: []
+-
+  url: https://rumx.com/
+  search: https://rumx.com/en/rums/
+  detailFilters: []
+-
+  url: https://www.rumratings.com/
+  search: https://www.rumratings.com/rum
+  detailFilters: []
+-
+  url: https://www.cognac-expert.com/
+  search: https://www.cognac-expert.com/cognac
+  detailFilters: []
+-
+  url: https://www.wineenthusiast.com/
+  search: https://www.wineenthusiast.com/ratings/
+  detailFilters: []
+-
+  url: https://vinepair.com/
+  search: https://vinepair.com/spirits/
+  detailFilters: []
+-
+  url: https://www.diffordsguide.com/
+  search: https://www.diffordsguide.com/beer-wine-spirits
+  detailFilters: []
+-
+  url: https://www.beeradvocate.com/
+  search: https://www.beeradvocate.com/beer/
+  detailFilters: []
+-
+  url: https://untappd.com/
+  search: https://untappd.com/beer
+  detailFilters: []
+-
+  url: https://www.coffeereview.com/
+  search: https://www.coffeereview.com/reviews/
+  detailFilters: []
+
+# 10 food and recipe references for ingredient, dish, and flavor data.
+-
+  url: https://www.bbc.co.uk/
+  search: https://www.bbc.co.uk/food/recipes
+  detailFilters: []
+-
+  url: https://www.seriouseats.com/
+  search: https://www.seriouseats.com/recipes-5117985
+  detailFilters: []
+-
+  url: https://www.bonappetit.com/
+  search: https://www.bonappetit.com/recipes
+  detailFilters: []
+-
+  url: https://www.foodandwine.com/
+  search: https://www.foodandwine.com/recipes
+  detailFilters: []
+-
+  url: https://www.epicurious.com/
+  search: https://www.epicurious.com/recipes-menus
+  detailFilters: []
+-
+  url: https://food52.com/
+  search: https://food52.com/recipes
+  detailFilters: []
+-
+  url: https://www.tasteatlas.com/
+  search: https://www.tasteatlas.com/most-popular-dishes
+  detailFilters: []
+-
+  url: https://www.thespruceeats.com/
+  search: https://www.thespruceeats.com/recipes-1807695
+  detailFilters: []
+-
+  url: https://www.pbs.org/
+  search: https://www.pbs.org/food/recipes
+  detailFilters: []
+-
+  url: https://www.greatbritishchefs.com/
+  search: https://www.greatbritishchefs.com/recipes
+  detailFilters: []
+
+# 10 pairing reviews and guides with explicit cigar + drink/food discussion.
+-
+  url: https://www.wineenthusiast.com/
+  search: https://www.wineenthusiast.com/culture/spirits/whiskey-and-cigars-pairings/
+  detailFilters: []
+-
+  url: https://tobacconistuniversity.org/
+  search: https://tobacconistuniversity.org/campus/cigar-pairing-food-beverage/
+  detailFilters: []
+-
+  url: https://www.cigars.com/
+  search: https://www.cigars.com/embers-insights/article/the-best-food-and-drink-to-pair-with-cigars/
+  detailFilters: []
+-
+  url: https://www.cigarworld.com/
+  search: https://www.cigarworld.com/education/a-guide-to-cigar-and-whiskey-or-whisky-pairings/
+  detailFilters: []
+-
+  url: https://www.cigarsinternational.com/
+  search: https://www.cigarsinternational.com/cigar-101/cigars-101/pairing-cigars-and-alcohol.html
+  detailFilters: []
+-
+  url: https://www.holts.com/
+  search: https://www.holts.com/clubhouse/pairings/bourbon-and-cigars
+  detailFilters: []
+-
+  url: https://www.cgarsltd.co.uk/
+  search: https://www.cgarsltd.co.uk/cigar-library/Cigars_and_Whisky_Pairings.html
+  detailFilters: []
+-
+  url: https://www.alcoholprofessor.com/
+  search: https://www.alcoholprofessor.com/blog-posts/pairing-cigars-and-whiskey-for-beginners
+  detailFilters: []
+-
+  url: https://www.four-magazine.com/
+  search: https://www.four-magazine.com/tasting-notes/the-big-smoke-cigar-pairing/
+  detailFilters: []
+-
+  url: https://www.smokingpipes.com/
+  search: https://www.smokingpipes.com/smokingpipesblog/single.cfm/post/the-art-cigar-pairing-with-ferio-tegos-michael-herklots
+  detailFilters: []
+# restful api with application/json response type
+rest:
+-
+  url: https://cigarfinder.com/api/v1/products/
+-
+  url: https://humidordb.com/api/community-cigars
