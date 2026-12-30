@@ -26,7 +26,7 @@ handler (one per surface)  →  service function  →  adapter_repo_graph / adap
 
 ## Rules
 
-- The endpoint list, AuthN/Z and the Users Feedback schema are `TODO` in the README. Do not invent them: propose, get the user's decision, write it into the README, then implement.
+- The endpoint list, the authentication provider with its session/token mechanism, and the Users Feedback schema are `TODO` in the README. Who must log in is settled (see the table above). Do not invent the open items: propose, get the user's decision, write it into the README, then implement.
 - The features to serve are the README "Features" list. Search filters map to typed, validated query parameters; unknown parameters are rejected with a 400.
 - Graph access is read-only, through `adapter_repo_graph`. User requests, rankings and feedback go to Postgres through `adapter_repo_recommendation`. No SQL or Cypher in the `api` crate.
 - Chat bot: the LLM is called only from the server; keys never reach the browser or the logs. The answer is streamed. Every recommendation is stored so that the user can rank it and give feedback. Text from users and from scraped data is untrusted input to the model.

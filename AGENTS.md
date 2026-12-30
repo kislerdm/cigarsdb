@@ -71,7 +71,7 @@ A change is done only when the commands for the touched area pass. Report the re
 
 ## Skills
 
-Load the matching skill from `.claude/skills/<name>/SKILL.md` before working in its area.
+Load the matching provider-neutral Agent Skill from `.agents/skills/<name>/SKILL.md` before working in its area. `.agents/` is the only place the harness is defined: do not add provider-specific copies or adapters (such as `.claude/`) unless the user asks.
 
 | Skill | Use when |
 |---|---|
@@ -82,7 +82,15 @@ Load the matching skill from `.claude/skills/<name>/SKILL.md` before working in 
 | `api-endpoint` | adding or changing a route in the `api` crate |
 | `web-ui` | changing the web UI templates or static assets under `knowledgeGraph/api/website/` |
 
-Reviewer subagents live in `.claude/agents/`: `rust-reviewer`, `graph-reviewer`, `terraform-reviewer`. Use the matching one before reporting a non-trivial change as done.
+Provider-neutral reviewer prompts live in `.agents/reviewers/`: `rust.md`, `graph.md`, and `terraform.md`. Use the matching reviewer before reporting a non-trivial change as done. With subagent support, start a subagent and give it the prompt file as its brief; otherwise, perform the review directly from the prompt.
+
+## Formatting
+
+No hook runs automatically. After editing a `.rs`, `.tf` or `.tfvars` file, run `bash .agents/hooks/format-file.sh <edited-file>`.
+
+## Command permissions
+
+Follow `.agents/permissions.md` before running commands. Nothing enforces it, so it is your responsibility.
 
 ## Decisions
 

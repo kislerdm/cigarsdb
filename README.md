@@ -94,6 +94,10 @@ _Concurrency and idempotency_:
 - A failed execution leaves the vault intact.
 - The merge is idempotent: merging the same individual Data Source X repeatedly yields the same vault. The idempotency is defined on the level of the graph queries.
 
+#### Extractor
+
+
+
 ### Data Distribution
 
 ```mermaid

@@ -6,7 +6,7 @@
 
 ### Added
 
-- Added the agents harness: `AGENTS.md`, `CLAUDE.md`, skills, reviewer subagents, permissions and the formatting hook under `.claude/`.
+- Added provider-neutral agent instructions, skills, reviewer prompts, command permissions and a formatting helper in `AGENTS.md` and under `.agents/`.
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
 
 ## 0.5.0 - 2026-11-23

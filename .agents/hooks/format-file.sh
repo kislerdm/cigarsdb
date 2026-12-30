@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# PostToolUse hook: format the file that was just edited. Never blocks the edit.
+# Provider-neutral post-edit helper. Pass the edited file path as the first argument.
 set -u
 
-file=$(jq -r '.tool_input.file_path // empty' 2>/dev/null)
+file=${1:-}
 [ -n "$file" ] && [ -f "$file" ] || exit 0
 
 case "$file" in
   *.rs)
     if command -v rustfmt >/dev/null 2>&1; then
-      (cd "$(dirname "$file")" && rustfmt --edition 2024 "$file") >&2 || true
+      # rustup picks the toolchain from the working directory
+      (cd "$(dirname "$file")" && rustfmt --edition 2024 "$(basename "$file")") >&2 || true
     fi
     ;;
   *.tf | *.tfvars)
