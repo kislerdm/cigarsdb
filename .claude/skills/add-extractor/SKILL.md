@@ -1,0 +1,64 @@
+---
+name: add-extractor
+description: Step-by-step procedure to add or change a data extractor for one source from sources.yaml. Use when asked to add, fix or extend an extractor under knowledgeGraph/extractor/.
+---
+
+# Add an extractor
+
+One source in `sources.yaml` is one binary crate `knowledgeGraph/extractor/<source>/` named `extractor_<source>`.
+
+`<source>` is the host name without `www.` and without the top-level domain, lower-case, with `-` replaced by `_`:
+
+- `https://www.noblego.de/` → `noblego`
+- `https://cigar-coop.com/` → `cigar_coop`
+- on a collision, append the top-level domain: `whisky_de`, `whisky_com`
+
+The same id names the output file `<source>.rl` and the S3 key in the README.
+
+## Before coding
+
+1. Find the entry in `sources.yaml`. If `detailFilters` is empty, the detail-page marker is unverified: ask the user for it, or for permission to fetch a few pages to determine it.
+2. Check the site's `robots.txt` and terms. If scraping the needed paths is disallowed, stop and tell the user.
+3. Ask the user before fetching live pages to capture fixtures. Fetch the minimum (one listing page, two or three detail pages), save them unmodified under `tests/fixtures/`, and never fetch from tests.
+
+## Structure
+
+```
+knowledgeGraph/extractor/<source>/
+├── Cargo.toml          package extractor_<source>, [lints] workspace = true
+├── src/
+│   ├── main.rs         only wires the source into adapter_cli and exits with its result
+│   ├── lib.rs          implements the extractor trait from the adapter crates
+│   ├── listing.rs      listing/search page → detail URLs, pagination
+│   └── detail.rs       detail page → typed record
+└── tests/
+    ├── fixtures/       saved html/json
+    └── extract.rs      fixtures → expected graph
+```
+
+- Use `adapter_http` for every request. It owns retries, back-off, the delay between requests and the User-Agent. Do not create another HTTP client.
+- Use `adapter_repo_graph` for every write. Do not write Cypher in an extractor; if a needed operation is missing, add it to `adapter_repo_graph` following the `neo4j` skill.
+- Use `adapter_cli` for arguments, logging and exit codes so that every extractor is run the same way. Do not parse arguments in the extractor.
+- Parsing functions are pure: bytes in, typed record out. Keep fetching and parsing separate.
+
+## Mapping to the graph
+
+- Follow the README data model exactly. Each scraped page produces one `Fact` (`uuid` v7, `url`, `createdAt`, `gitSha`) linked to value nodes by the listed edge types.
+- Normalise before writing: trim, collapse whitespace, lengths in millimetres, ring gauge as an integer, prices with `originalCurrency` and `unit`. Shared normalisation belongs in an adapter crate, not in the extractor.
+- A missing attribute means no edge. Never write empty strings, `"N/A"` or guessed values.
+- Runs are idempotent: re-running on unchanged pages changes nothing. Attributes that disappeared are handled with the `had_` rename, and every mutation is tied to the run's `Commit` node.
+- If the source has data that the model cannot hold, stop and propose a README model change to the user.
+
+## Tests (write first)
+
+- Each fixture detail page → asserted record, field by field.
+- Listing fixture → asserted detail URLs and next page.
+- A page with missing attributes → no edges for them, no panic.
+- End to end with fixtures and an in-memory graph: run twice and assert that the second run creates nothing.
+
+## Wiring
+
+- Add the crate to the workspace members.
+- Add the source to the scheduled extraction workflow in `.github/workflows/` (S3 download → extract → S3 upload, as in the README "Data Extraction"). If that workflow does not exist yet, ask the user before creating it.
+- Fill in `detailFilters` in `sources.yaml` if it was verified.
+- Add the `CHANGELOG.md` entry.

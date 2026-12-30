@@ -80,15 +80,19 @@ C4Container
 _Modus operandi_:
 
 1. The execution thread is started upon completion of the upload of the individual Data Source X to `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl`.
-2. AWS S3 publishes the message with the individual Data Source X URI, `{"uri":"s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl"}`, to the AWS SQS topic `org.cigarsdb.KnowledgeGraph.IndividualDataSourceCollected`.
+2. AWS S3 publishes the message with the individual Data Source X URI, `{"uri":"s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl"}`, to the AWS SQS topic `individualDataSourceCollected`.
 3. The merger system is invoked upon notification by AWS SQS.
-4. Check the tag `writeLock` of the object `s3://org.cigarsdb/knowledgeGraph/vault.rl`. Terminate if set to `true`, otherwise, continue.
-5. Set the tag `writeLock` of the object `s3://org.cigarsdb/knowledgeGraph/vault.rl` to `true`.
-6. Read `s3://org.cigarsdb/knowledgeGraph/vault.rl` to `/tmp/destination.rl`.
-7. Read the source data from URI defined in the SQS message to `/tmp/{{sourceX}}.rl`.
-8. Merge the data from `/tmp/{{sourceX}}.rl` to `/tmp/destination.rl`.
-9. Sync the vault data to `s3://org.cigarsdb/knowledgeGraph/vault.rl`.
-10. Remove the tag `writeLock` from the object `s3://org.cigarsdb/knowledgeGraph/vault.rl`. **The tag is removed in an unhappy exec path**.
+4. Read `s3://org.cigarsdb/knowledgeGraph/vault.rl` to `/tmp/destination.rl` and keep the `ETag` of the object.
+5. Read the source data from URI defined in the SQS message to `/tmp/{{sourceX}}.rl`.
+6. Merge the data from `/tmp/{{sourceX}}.rl` to `/tmp/destination.rl`.
+7. Write `/tmp/destination.rl` to `s3://org.cigarsdb/knowledgeGraph/vault.rl` conditionally: with the header `If-Match` set to the `ETag` from the step 4, or with the header `If-None-Match: *` if the vault did not exist.
+8. Terminate with an error if S3 rejects the write with `412 Precondition Failed`: the vault was modified by a concurrent execution. The message returns to the queue and the execution is retried from the step 4.
+
+_Concurrency and idempotency_:
+
+- No lock is used. The conditional write guarantees that the vault is never overwritten with the result of a merge into its stale state.
+- A failed execution leaves the vault intact.
+- The merge is idempotent: merging the same individual Data Source X repeatedly yields the same vault. The idempotency is defined on the level of the graph queries.
 
 ### Data Distribution
 
@@ -100,11 +104,11 @@ C4Container
     System_Ext(webClient, "Webbrowser")
     System(dns, "Cloudflair DNS")
     System_Boundary(websiteServer, "GitHub Pages") {
-      Container(webSite, "Webclient", "httml, js, wasm", "The webUI.")
+      Container(webSite, "Landing page", "static html", "The static landing page.")
     }
     System_Boundary(serv, "Server") {
       Container(gw, "API Gateway", "AWS Gateway", "Routes the requests.")
-      Container(api, "Server", "Rust, AWS Lambda", "Handles communication with clients to distribute the data.")
+      Container(api, "Server", "Rust, AWS Lambda", "Handles communication with clients to distribute the data: renders the webUI as HTML (htmx), serves the JSON API and MCP.")
       ContainerDb(vault, "Data Vault", "aws s3", "Persist and versions the data vault.")
       ContainerDb(transactionalDb, "Transactional Data", "Postgres, Neon", "Persist the users transactions data, e.g., their feedback on recommendations.")
     }
@@ -121,7 +125,17 @@ C4Container
 
 ### API
 
-TODO
+A single server handles all clients. The requests are routed by the path prefix:
+
+| Prefix     | Response                 | Client       |
+|:-----------|:-------------------------|:-------------|
+| `/api/{*}` | JSON                     | REST clients |
+| `/mcp/{*}` | JSON-RPC                 | MCP clients  |
+| `/{*}`     | HTML pages and fragments | Webbrowser   |
+
+The webUI is rendered on the server and enhanced with [htmx](https://htmx.org); its templates and static assets are in `knowledgeGraph/api/website`.
+
+The list of endpoints: TODO
 
 ### AuthN/Z
 
@@ -164,9 +178,6 @@ Nodes:
     v: string
   # cigar's tobacco property, e.g., Sun Grown
   CigarTobaccoProperty:
-    v: string
-  # blend flavor either reported by smokers, or indicated by the manufacturer
-  Flavor:
     v: string
   # cigar's geometry - length in millimeters
   Length:
@@ -291,7 +302,6 @@ Edges:
   - Fact-[:experience]->Flavor
   - Fact-[:experience]->CigarStrength
   - Fact-[:experience]->CigarBody
-  - Fact-[:experience]->Flavor
   - Fact-[:experience]->Place
   - Fact-[:experience]->WeatherCondition
   - Fact-[:experience]->BeverageStrength
@@ -329,17 +339,23 @@ TODO
 
 ## Data Sources
 
-The data sources are listed in the file [sources.yaml](../).
+The data sources are listed in the file [sources.yaml](sources.yaml).
 
 ## Repo Structure
 
 ```command-line
 .
-├── infrastructure <- contains the terraform manifest to provision the app infra
-├── knowledgeGraph <- the core: logic to maintain and distribute the data
-│   ├── adapter    <- framework that defines shared source and destination adapters
-│   ├── api        <- interface access to the data graph
-│   ├── extractor  <- apps to extract the data from a source and store it to a dedicated graph, one app per source
-│   └── merger     <- app to merge individual source's knowedge graphs into the main knowledge graph
-└── website        <- webclient app to provide a webUI to the knoweldge database
+├── infrastructure            <- contains the terraform manifest to provision the app infra
+├── knowledgeGraph            <- the core: logic to maintain and distribute the data
+│   ├── adapter               <- shared crates that define source and destination adapters
+│   │   ├── cli               <- common interface to run the extractors
+│   │   ├── http              <- http client
+│   │   ├── repoGraph         <- client to the graph database
+│   │   └── repoRecommendation <- client to the database with the users requests and feedback
+│   ├── api                   <- interface access to the data graph: webUI, JSON API and MCP
+│   │   └── website           <- webUI artifacts: templates, static assets
+│   ├── extractor             <- apps to extract the data from a source and store it to a dedicated graph, one app per source
+│   └── merger                <- app to merge individual source's knowedge graphs into the main knowledge graph
+└── website
+    └── lp                    <- static landing page
 ```

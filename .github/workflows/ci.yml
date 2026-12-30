@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "master"
+    paths:
+      - "knowledgeGraph/**"
+      - "infrastructure/**"
+      - "rust-toolchain.toml"
+      - ".terraform-version"
+      - ".github/workflows/ci.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: knowledgeGraph
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        if: hashFiles('knowledgeGraph/Cargo.toml') != ''
+        run: rustup toolchain install
+      - name: Cache
+        if: hashFiles('knowledgeGraph/Cargo.toml') != ''
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: knowledgeGraph
+      - name: Format
+        if: hashFiles('knowledgeGraph/Cargo.toml') != ''
+        run: cargo fmt --all --check
+      - name: Lint
+        if: hashFiles('knowledgeGraph/Cargo.toml') != ''
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        if: hashFiles('knowledgeGraph/Cargo.toml') != ''
+        run: cargo test --workspace --locked
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infrastructure
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Read the pinned version
+        id: version
+        working-directory: .
+        run: echo "terraform=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+      - name: Setup Terraform
+        if: hashFiles('infrastructure/**/*.tf') != ''
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ steps.version.outputs.terraform }}
+      - name: Format
+        if: hashFiles('infrastructure/**/*.tf') != ''
+        run: terraform fmt -check -recursive
+      - name: Validate
+        if: hashFiles('infrastructure/**/*.tf') != ''
+        run: terraform init -backend=false && terraform validate

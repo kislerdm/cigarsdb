@@ -1,0 +1,51 @@
+---
+name: neo4j
+description: Rules for writing graph queries and the adapter_repo_graph crate. Use when writing, changing or reviewing any Cypher/GQL query, graph schema, or code that uses the relate crate.
+---
+
+# Graph queries (Neo4j GQL on relate)
+
+The graph is stored with the `relate` crate: an embedded, in-process property-graph engine queried in Cypher. A store is `:memory:`, a directory, or a single `.rl` file. There is no Neo4j server.
+
+## Query language
+
+- Write native Neo4j GQL-conformant Cypher (Cypher 25). Prefer the GQL form where Neo4j offers both, e.g. `FILTER`, `LET`, `NEXT`, quantified path patterns `((a)-[:t]->(b)){1,3}`, `IS :: TYPE` predicates, `elementId()`.
+- **Never use APOC**: no `apoc.*` procedure or function anywhere, including tests.
+- Never use other plugin namespaces (`gds.*`, `genai.*`) either.
+- Use only what `relate` executes. Before relying on a construct, check `relate`'s limitations document (https://github.com/relatedb/relate/blob/main/docs/limitations.md) and prove it with a test. If a GQL construct is not supported, use the closest native Cypher form that is, and say so in the change summary.
+- Always pass values as parameters (`$name`). Never interpolate values into query text. Labels and relationship types cannot be parameters: take them only from the fixed enums that mirror the README model, never from input data.
+- Load in batches with `UNWIND $rows AS r ...`, tens of thousands of rows per statement at most.
+- Create a uniqueness constraint or an index for every property used as a `MERGE` key.
+
+## Data model rules
+
+The README "Data Model" section is the source of truth.
+
+- Node labels, properties and edge types are spelled exactly as in the README (`CigarName`, `v`, `withTobacco`, ...). Do not add a label, property or edge type without updating the README in the same change.
+- Value nodes are unique per value: `MERGE (n:Vitola {v: $v})`, never `CREATE`.
+- Every edge gets `identifier` (uuidV7) on creation: `MERGE (a)-[r:shape]->(b) ON CREATE SET r.identifier = $identifier`.
+- Deleting an edge means renaming its type to `had_<type>`; recreating it removes the prefix. Cypher cannot change a relationship type in place and APOC is forbidden, so do it natively in one transaction: create the new edge, copy all properties including `identifier`, delete the old edge.
+
+  ```cypher
+  MATCH (a)-[old:shape {identifier: $identifier}]->(b)
+  CREATE (a)-[new:had_shape]->(b)
+  SET new = properties(old)
+  DELETE old
+  ```
+
+- Every mutation is recorded against a `Commit {v, createdAt}` node with the system edges `nodeCreated`, `nodeDeleted`, `nodeUpdated`, `edgeCreated`, `edgeDeleted` as the README defines. `nodeUpdated` stores the node's properties from before the change. A mutation and its commit bookkeeping happen in the same transaction.
+- Every write query is idempotent: running it again with the same parameters changes nothing and records no new `Commit` bookkeeping. This is what makes re-running an extractor and re-merging a source into the vault safe, so idempotency is guaranteed here, in the queries, and not by the callers.
+- Timestamps are Unix epoch `int64`. UUIDs are v7, generated in Rust and passed as parameters.
+
+## relate usage
+
+- Only the `adapter_repo_graph` crate imports `relate`. Other crates call its typed functions and never see query text.
+- Keep each query as a `const` string next to the function that runs it.
+- `relate` is synchronous: in async code run it on a blocking thread.
+- A store accepts one writer. Match on `relate::Error` variants (`Locked`, `Conflict`, ...) instead of parsing messages; the engine does not retry a `Conflict`.
+- Open the vault read-only in the `api` crate.
+- Check the API against the installed version (`docs.rs/relate`, or the crate source under `~/.cargo/registry`), not from memory.
+
+## Tests
+
+Every query has a test that runs it against `Database::open(":memory:")` with a small fixture graph and asserts on the returned rows. Mutation tests also assert the `Commit` bookkeeping edges, and run the mutation twice to assert that the second run changes nothing.

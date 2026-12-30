@@ -4,6 +4,11 @@
 
 - Changed the project's design fundamentally.
 
+### Added
+
+- Added the agents harness: `AGENTS.md`, `CLAUDE.md`, skills, reviewer subagents, permissions and the formatting hook under `.claude/`.
+- Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
+
 ## 0.5.0 - 2026-11-23
 
 ### Added

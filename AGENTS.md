@@ -1,0 +1,102 @@
+# cigarsdb — agent instructions
+
+Cigars knowledge graph: extract data from the sources in `sources.yaml`, merge it into one graph (the vault), and serve it over a web UI, a JSON API and MCP.
+
+`README.md` is the specification (features, architecture, data model). Read the relevant section before changing anything.
+
+## Repository map
+
+```
+.
+├── infrastructure/            terraform 1.17.3 manifests for all cloud resources
+├── knowledgeGraph/            Cargo workspace root (Rust 1.101.0)
+│   ├── adapter/
+│   │   ├── http/              crate adapter_http: shared HTTP client (retries, back-off, rate limit)
+│   │   ├── repoGraph/         crate adapter_repo_graph: graph client on the `relate` crate (.rl stores)
+│   │   ├── repoRecommendation/ crate adapter_repo_recommendation: Postgres 19 client for user requests and feedback
+│   │   └── cli/               crate adapter_cli: common command-line interface every extractor runs through
+│   ├── extractor/<source>/    one binary crate per source in sources.yaml (extractor_<source>)
+│   ├── merger/                crate merger: AWS Lambda merging one source .rl into the vault
+│   └── api/                   crate api: AWS Lambda serving HTML, JSON and MCP
+│       └── website/           web UI artifacts (htmx): templates/, static/
+├── website/
+│   └── lp/                    static landing page deployed to GitHub Pages
+└── sources.yaml               list of data sources
+```
+
+Directory names are camelCase as shown. Crate (package) names are snake_case as shown.
+
+Dependency direction: `extractor/*`, `merger`, `api` → `adapter/*`. Adapter crates never depend on the apps, and apps never depend on each other. Only `adapter_repo_graph` imports `relate`; only `adapter_repo_recommendation` talks to Postgres; only `adapter_http` makes outbound HTTP calls to data sources.
+
+## Toolchain
+
+| Tool | Version | Pinned in |
+|---|---|---|
+| Rust | 1.101.0 | `rust-toolchain.toml` |
+| Terraform | 1.17.3 | `.terraform-version`, `required_version` |
+| Postgres | 19 | infrastructure (Neon) |
+| relate | 1.x | workspace `Cargo.toml` |
+
+Do not change a pinned version unless the user asks.
+
+## Commands
+
+Run from `knowledgeGraph/`:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```
+
+Run from `infrastructure/`:
+
+```sh
+terraform fmt -check -recursive
+terraform init -backend=false && terraform validate
+```
+
+A change is done only when the commands for the touched area pass. Report the real output if they do not.
+
+## Rules for every change
+
+1. **README is the spec.** If code must diverge from `README.md`, update the README in the same change. Sections marked `TODO` (API, AuthN/Z, Users Feedback) are undecided: ask the user, do not design them yourself.
+2. **Tests first.** Every behaviour change ships with tests. Extractors are tested against saved fixtures, never against live sites. Graph queries are tested against an in-memory `relate` database. Tests need no network and no cloud credentials.
+3. **Changelog.** Add a line under `## Unreleased` in `CHANGELOG.md` for every user-visible change, in the existing Keep a Changelog style.
+4. **Trunk-based.** Work on `master` only. Do not create branches or pull requests. Keep commits small and passing. Commit or push only when the user asks.
+5. **Ask, do not assume.** When a decision is not covered by the README, this file or a skill, ask the user. See "Open decisions".
+6. **Minimal JavaScript.** The web UI is server-rendered HTML with htmx. Do not add JavaScript, a JS build step, npm packages or a front-end framework without the user's approval.
+7. **Cloud safety.** Never run `terraform apply`, `terraform destroy`, state-mutating terraform commands, or AWS write commands. Never read or print `.env`, state files or secrets.
+8. **Polite scraping.** Respect `robots.txt`, keep the delay between requests, identify with a generic User-Agent, and never hit live sources from tests or CI checks.
+
+## Skills
+
+Load the matching skill from `.claude/skills/<name>/SKILL.md` before working in its area.
+
+| Skill | Use when |
+|---|---|
+| `neo4j` | writing or reviewing any graph query or `adapter_repo_graph` code |
+| `infra` | touching anything under `infrastructure/` |
+| `rust` | writing any Rust in `knowledgeGraph/` |
+| `add-extractor` | adding or changing an extractor for a source |
+| `api-endpoint` | adding or changing a route in the `api` crate |
+| `web-ui` | changing the web UI templates or static assets under `knowledgeGraph/api/website/` |
+
+Reviewer subagents live in `.claude/agents/`: `rust-reviewer`, `graph-reviewer`, `terraform-reviewer`. Use the matching one before reporting a non-trivial change as done.
+
+## Open decisions
+
+These are not decided. Each has a suggested default; confirm with the user before the first use, then record the decision here and in the README.
+
+| Decision | Suggested default |
+|---|---|
+| HTTP framework for `api` on Lambda | `axum` with `lambda_http` |
+| HTML template engine | `askama` (templates stay plain `.html` files) |
+| Postgres driver | `sqlx` with compile-time-checked queries in offline mode |
+| HTML parser for extractors | `scraper` |
+| Lambda build tool | `cargo-lambda`, arm64 |
+| Terraform state backend and providers | S3 backend; `aws`, `cloudflare`, `kislerdm/neon` |
+| OAuth 2.0 provider (AuthN/Z) | none suggested |
+| LLM provider for the chat bot | none suggested |
+| Users Feedback schema (Postgres) | none suggested |
+| REST and MCP endpoint list | none suggested |
