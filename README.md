@@ -135,7 +135,9 @@ A single server handles all clients. The requests are routed by the path prefix:
 
 The webUI is rendered on the server and enhanced with [htmx](https://htmx.org); its templates and static assets are in `knowledgeGraph/api/website`.
 
-The list of endpoints: TODO
+#### Endpoints
+
+TODO
 
 ### AuthN/Z
 
