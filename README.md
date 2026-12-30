@@ -139,7 +139,9 @@ The list of endpoints: TODO
 
 ### AuthN/Z
 
-TODO
+The website is public except that submitting feedback requires the user to log in. All JSON API and MCP operations require login. 
+
+TODO: the authentication provider and the session/token mechanism
 
 ## Data Model
 

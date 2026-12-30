@@ -9,9 +9,9 @@ One Lambda (`knowledgeGraph/api`) serves three surfaces, routed by path prefix:
 
 | Prefix | Returns | Client | Auth |
 |---|---|---|---|
-| `/api/{*}` | JSON | REST clients | bearer token |
-| `/mcp/{*}` | JSON-RPC | MCP clients | bearer token |
-| `/{*}` | HTML pages and fragments | browsers (htmx) | session cookie |
+| `/api/{*}` | JSON | REST clients | login required for all operations |
+| `/mcp/{*}` | JSON-RPC | MCP clients | login required for all operations |
+| `/{*}` | HTML pages and fragments | browsers (htmx) | public pages/chat; feedback submission requires login |
 
 ## Layering
 
@@ -22,7 +22,7 @@ handler (one per surface)  →  service function  →  adapter_repo_graph / adap
 - Business logic lives only in service functions that return typed domain values. A feature is one service function plus up to three thin handlers.
 - Handlers only parse input, call a service and serialise: `serde` for `/api`, a JSON-RPC result for `/mcp`, a template for HTML. No queries and no business rules in handlers or templates.
 - HTML routes are pages and fragments, not mirrors of the JSON routes; one page may call several services.
-- Surface differences are middleware, written once. HTML has the session cookie, CSRF protection on every state-changing request and rendered error pages. `/api` and `/mcp` return structured errors with a stable machine-readable code.
+- Authentication follows the surface: all `/api` and `/mcp` operations require login; HTML pages and chat are public except feedback submissions. The provider and session/token mechanism are open decisions; do not assume them before the user decides. Protect authenticated browser feedback submissions against CSRF. `/api` and `/mcp` return structured errors with a stable machine-readable code.
 
 ## Rules
 

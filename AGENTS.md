@@ -60,7 +60,7 @@ A change is done only when the commands for the touched area pass. Report the re
 
 ## Rules for every change
 
-1. **README is the spec.** If code must diverge from `README.md`, update the README in the same change. Sections marked `TODO` (API, AuthN/Z, Users Feedback) are undecided: ask the user, do not design them yourself.
+1. **README is the spec.** If code must diverge from `README.md`, update the README in the same change. Sections marked `TODO` (API endpoint list and Users Feedback) and unresolved entries under Decisions are undecided: ask the user, do not design them yourself.
 2. **Tests first.** Every behaviour change ships with tests. Extractors are tested against saved fixtures, never against live sites. Graph queries are tested against an in-memory `relate` database. Tests need no network and no cloud credentials.
 3. **Changelog.** Add a line under `## Unreleased` in `CHANGELOG.md` for every user-visible change, in the existing Keep a Changelog style.
 4. **Trunk-based.** Work on `master` only. Do not create branches or pull requests. Keep commits small and passing. Commit or push only when the user asks.
@@ -84,9 +84,17 @@ Load the matching skill from `.claude/skills/<name>/SKILL.md` before working in 
 
 Reviewer subagents live in `.claude/agents/`: `rust-reviewer`, `graph-reviewer`, `terraform-reviewer`. Use the matching one before reporting a non-trivial change as done.
 
-## Open decisions
+## Decisions
 
-These are not decided. Each has a suggested default; confirm with the user before the first use, then record the decision here and in the README.
+### Settled
+
+| Decision | Choice |
+|---|---|
+| Authentication scope | The website is public except feedback submission, which requires login. All REST API and MCP operations require login. The provider and authentication mechanism remain open. |
+
+### Open
+
+Each open item has a suggested default where one is available. Confirm with the user before the first use, then record the decision here and in the README.
 
 | Decision | Suggested default |
 |---|---|
@@ -96,7 +104,7 @@ These are not decided. Each has a suggested default; confirm with the user befor
 | HTML parser for extractors | `scraper` |
 | Lambda build tool | `cargo-lambda`, arm64 |
 | Terraform state backend and providers | S3 backend; `aws`, `cloudflare`, `kislerdm/neon` |
-| OAuth 2.0 provider (AuthN/Z) | none suggested |
+| Feedback authentication provider and session/token mechanism | none suggested |
 | LLM provider for the chat bot | none suggested |
 | Users Feedback schema (Postgres) | none suggested |
 | REST and MCP endpoint list | none suggested |
