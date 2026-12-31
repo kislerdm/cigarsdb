@@ -24,6 +24,7 @@
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
 - Added the `Logger` to the adapter `logging`: it writes jsonl lines with a UTC `timestamp` to stdout and stderr, and to the file at `logPath`, filtered by `level`.
 - Added the `Config` to the adapter `cli`: the arguments of the command line, `config` and `configPath`, with the new `ccLimit`, `dbPath`, `runID`, `logLevel` and `logPath`, and early errors that name the source and the argument, also for an argument that is set in more than one source.
+- Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests with a 1 s pause, stores each batch with the git SHA of the build, logs failed pages and everything left out, and fails if pages were lost.
 
 ## 0.5.0 - 2026-11-23
 

@@ -1,3 +1,104 @@
 //! Runs the extractor of the data from cigarfinder.com.
 
-fn main() {}
+use std::error::Error;
+use std::io::Write as _;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use adapter_cli::{Config, Kind};
+use adapter_http::{Client, TokioTimer};
+use adapter_logging::{Attrs, Logger, Value};
+use adapter_repo_graph::GraphRepository;
+use extractor_cigarfinder::run;
+
+/// The `name` of this extractor.
+const NAME: &str = "cigarfinder";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let config = match Config::parse(std::env::args_os()) {
+        Ok(config) => config,
+        Err(adapter_cli::Error::Help(help)) => {
+            return match std::io::stdout().write_all(help.as_bytes()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            };
+        }
+        Err(error) => return fail(&error),
+    };
+    if let Err(error) = check(&config) {
+        return fail(&error);
+    }
+    let logger = match Logger::new(&config.logging()) {
+        Ok(logger) => logger,
+        Err(error) => return fail(&error),
+    };
+    let (client, repository) = match open(&config) {
+        Ok(opened) => opened,
+        Err(error) => {
+            let line = Attrs::from([("error".to_owned(), Value::from(error.to_string()))]);
+            logger.error("cannot start the extraction", Some(&line));
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let result = run(&client, &repository, config.cc_limit, &logger, &TokioTimer).await;
+    // closes the database
+    drop(repository);
+    // the run has logged the error
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Reports an error that happens before there is a logger.
+fn fail(error: &dyn std::fmt::Display) -> ExitCode {
+    eprintln!("error: {error}");
+    ExitCode::FAILURE
+}
+
+/// The arguments of another component must not start this one.
+fn check(config: &Config) -> Result<(), String> {
+    if config.kind == Kind::Extractor && config.name == NAME {
+        return Ok(());
+    }
+    Err(format!(
+        "`kind` must be extractor and `name` {NAME}, got `kind` {} and `name` {:?}",
+        config.kind.as_str(),
+        config.name
+    ))
+}
+
+/// Opens the client and the database before the first request.
+fn open(config: &Config) -> Result<(Client, Arc<dyn GraphRepository>), Box<dyn Error>> {
+    let client = Client::new(config.http)?;
+    let database = adapter_repo_graph::Client::open(&config.db_path, &config.run_id)?;
+    Ok((client, Arc::new(database)))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn config(kind: &str, name: &str) -> Config {
+        let arguments = [
+            "extractor",
+            &format!("--kind={kind}"),
+            &format!("--name={name}"),
+        ];
+        Config::parse(arguments).unwrap()
+    }
+
+    #[test]
+    fn runs_as_the_extractor_cigarfinder_only() {
+        assert_eq!(check(&config("extractor", "cigarfinder")), Ok(()));
+        for (kind, name) in [("extractor", "noblego"), ("api", "api")] {
+            let error = check(&config(kind, name)).unwrap_err();
+
+            assert!(error.contains(name), "{error}");
+        }
+    }
+}

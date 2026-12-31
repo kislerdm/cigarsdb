@@ -11,7 +11,7 @@ const PRODUCT_URL: &str = "https://cigarfinder.com/api/v1/products/";
 /// The unit of the prices of the API.
 const CURRENCY: &str = "US cents";
 /// The categories of cigars: "Cigars", and "Machine Made Cigars".
-const CIGAR_CATEGORIES: [u64; 2] = [1, 3];
+pub(crate) const CIGAR_CATEGORIES: [u64; 2] = [1, 3];
 /// The values of `brand_name` that name a category, not a brand.
 const NOT_BRANDS: [&str; 4] = [
     "accessories",

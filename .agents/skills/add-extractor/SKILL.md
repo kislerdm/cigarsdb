@@ -26,19 +26,30 @@ The same id names the output file `<source>.rl` and the S3 key in the README.
 ```
 knowledgeGraph/extractor/<source>/
 ├── Cargo.toml          package extractor_<source>, [lints] workspace = true
+├── build.rs            sets GIT_SHA for Fact.gitSha, fails without git
 ├── src/
-│   ├── main.rs         only wires the source into adapter_cli and exits with its result
-│   ├── lib.rs          implements the extractor trait from the adapter crates
-│   ├── listing.rs      listing/search page → detail URLs, pagination
-│   └── detail.rs       detail page → typed record
+│   ├── main.rs         only wires: arguments, logger, client, database, run, exit status
+│   ├── lib.rs          exports the parsing, the conversion and run
+│   ├── run.rs          fetch → parse → convert → write, with everything injected
+│   ├── page.rs         bytes of a page → typed records
+│   └── convert.rs      record → graph
 └── tests/
     ├── fixtures/       saved html/json
-    └── extract.rs      fixtures → expected graph
+    ├── page.rs         fixtures → records
+    ├── graph.rs        records → graphs
+    ├── run.rs          a whole run with a stubbed transport and an in-memory database
+    └── binary.rs       --help and wrong arguments only: nothing that could reach the source
 ```
 
-- Use `adapter_http` for every request. It owns retries, back-off, the delay between requests and the User-Agent. Do not create another HTTP client.
-- Use `adapter_repo_graph` for every write. Do not write Cypher in an extractor; if a needed operation is missing, add it to `adapter_repo_graph` following the `neo4j` skill.
-- Use `adapter_cli` for arguments, logging and exit codes so that every extractor is run the same way. Do not parse arguments in the extractor.
+`extractor/cigarfinder` is the reference. A source with listing and detail pages adds a module that reads the detail urls of a listing.
+
+- `run` takes the `adapter_http::Client`, the `GraphRepository`, the `Logger` and the `Timer`, so that tests need no network, clock or sleep. Build one client and one repository per run.
+- Use `adapter_http` for every request, with `Client::fetch` for a page: it owns retries, back-off and the default User-Agent. Do not create another HTTP client. It returns a response of a status that is not retried, e.g. 404: check the status.
+- `adapter_http` has **no delay between requests**: the extractor keeps the server from being hit without a break. `cigarfinder` fetches batches of `ccLimit` concurrent requests and waits 1 s on the `Timer` after each.
+- Use `adapter_repo_graph` for every write: `write` blocks, call it in `tokio::task::spawn_blocking`. Do not write Cypher in an extractor; if a needed operation is missing, add it to `adapter_repo_graph` following the `neo4j` skill.
+- Use `adapter_cli` to parse the arguments, so that every extractor is run the same way. It only returns the `Config`, or an error, also for `--help`: `main.rs` prints, checks `kind` and `name`, builds the logger (`adapter_logging`, `Config::logging`) and sets the exit status. Open the database before the first request. Do not parse arguments in the extractor.
+- Log the start and the end with counts, each batch, failed pages with their url, and everything that is left out. No response bodies: cut quoted texts short.
+- A failed page does not stop the run, but the run ends with an error; a failed batch or write stops it.
 - Parsing functions are pure: bytes in, typed record out. Keep fetching and parsing separate.
 
 ## Mapping to the graph
@@ -62,7 +73,7 @@ knowledgeGraph/extractor/<source>/
 - Each fixture detail page → asserted record, field by field.
 - Listing fixture → asserted detail URLs and next page.
 - A page with missing attributes → no edges for them, no panic.
-- End to end with fixtures and an in-memory graph: write the same graphs twice and assert that the second call changes nothing.
+- A run with a stubbed transport and an in-memory graph: paging, the concurrency limit, duplicates, failed pages, write errors. `GraphRepository` cannot read yet: run twice and assert that the second run writes the same graphs, except for the values of the run.
 
 ## Wiring
 

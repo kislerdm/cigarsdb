@@ -16,7 +16,6 @@ adapter_http = { path = "adapter/http" }
 adapter_logging = { path = "adapter/logging" }
 adapter_repo_graph = { path = "adapter/repoGraph" }
 
-anyhow = "1.0.105"
 async-trait = "0.1.95"
 bytes = "1.12.2"
 clap = { version = "4.6.10", features = ["derive"] }
