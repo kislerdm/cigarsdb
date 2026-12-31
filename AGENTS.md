@@ -33,6 +33,7 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 ├── knowledgeGraph/            Cargo workspace root (Rust 1.101.0)
 │   ├── adapter/
 │   │   ├── http/              crate adapter_http: shared HTTP client (retries, back-off, rate limit)
+│   │   ├── logging/           crate adapter_logging: structured jsonl logging
 │   │   ├── repoGraph/         crate adapter_repo_graph: graph client on the `relate` crate (.rl stores)
 │   │   ├── repoRecommendation/ crate adapter_repo_recommendation: Postgres 19 client for user requests and feedback
 │   │   └── cli/               crate adapter_cli: common command-line interface every extractor runs through

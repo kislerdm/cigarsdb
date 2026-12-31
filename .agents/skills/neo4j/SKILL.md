@@ -23,6 +23,7 @@ The README "Data Model" section is the source of truth.
 
 - Node labels, properties and edge types are spelled exactly as in the README (`CigarName`, `v`, `withTobacco`, ...). Do not add a label, property or edge type without updating the README in the same change.
 - Nodes are unique per `idf`, calculated by `adapter_repo_graph` as the README defines: `MERGE (n:Vitola {idf: $idf}) ON CREATE SET n.v = $v`, never `CREATE`.
+- **Always merge, never overwrite**: `MERGE` every node and edge, and set properties in `ON CREATE SET` only. Never replace a node or the store. The only update of an existing node is the one the README defines: changed `v` of `Description` and `Review`, and `info` of `Image` and `Video`, with the previous properties preserved in `nodeUpdated`.
 - Every edge gets `identifier` (uuidV7) on creation: `MERGE (a)-[r:shape]->(b) ON CREATE SET r.identifier = $identifier`.
 - Deleting an edge means renaming its type to `had_<type>`; recreating it removes the prefix. Cypher cannot change a relationship type in place and APOC is forbidden, so do it natively in one transaction: create the new edge, copy all properties including `identifier`, delete the old edge.
 

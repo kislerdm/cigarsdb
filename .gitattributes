@@ -1,0 +1,2 @@
+# concurrent agents add lines to the changelog: keep the lines of both sides
+CHANGELOG.md merge=union

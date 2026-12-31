@@ -7,7 +7,8 @@ These rules apply to every agent. No tool enforces them.
 - `cargo build`, `check`, `test`, `clippy`, `fmt`, `tree`, `search`, `metadata`
 - `terraform fmt`, `validate`, `version`, `init -backend=false`
 - `git status`, `diff`, `log`, `show`
-- worker and reviewer only: `git add`, `commit`, `pull --rebase` and `push` to `master`, for their own step
+- `git fetch`, `worktree add --detach`, `worktree list`, `worktree remove` (without `--force`)
+- worker and reviewer only: `git add`, `commit`, `rebase origin/master` and `push origin HEAD:master`, for their own step
 
 ## Ask the user first
 

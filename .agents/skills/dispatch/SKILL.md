@@ -11,7 +11,7 @@ The procedure for the orchestrator. The roles are defined in `AGENTS.md`, sectio
 
 - Clarify an ambiguous request with the user before dispatching.
 - Split into tasks that can be verified independently. Do not dispatch what takes a few tool calls: do it directly.
-- Run tasks in parallel only if they do not write to the same files. The steps of one task always run one after another.
+- Run tasks in parallel only if they do not write to the same files, each in its own worktree, see the `git` skill. The steps of one task always run one after another.
 
 ## 2. Choose the model and the reasoning level
 
@@ -37,7 +37,7 @@ Minimize the total cost: a cheaper worker is better only while it does not cause
 Start a new worker for every step. Give it a self-contained brief:
 
 - its role: worker, one step only;
-- goal of the task, and the files in scope;
+- goal of the task, its worktree, and the files in scope;
 - path to the session summaries of the previous worker and reviewer of the task, if any;
 - skills to load from `.agents/skills/`: only the relevant ones, and always `interactions`, `workflow`, `git` and `commit`;
 - relevant decisions from `.decisions/`;
@@ -49,7 +49,7 @@ Start a new worker for every step. Give it a self-contained brief:
 Launch it only when the worker reported the step as completed, never for a blocked or unfinished step. Its brief contains:
 
 - its role: reviewer;
-- goal of the step, commits to review, and path to the worker's session summary;
+- goal of the step, worktree of the task, commits to review, and path to the worker's session summary;
 - matching prompts from `.agents/reviewers/`, and the skills the worker used;
 - checks that must pass;
 - what to report: findings, fixes, commits, output of the checks, decisions made, and whether the step has to be redone.

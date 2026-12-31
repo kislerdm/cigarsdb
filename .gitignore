@@ -3,6 +3,7 @@
 .marksman.toml
 .claude/settings.local.json
 target/
+.worktrees/
 .terraform/
 *.tfstate
 *.tfstate.*
