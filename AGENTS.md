@@ -4,6 +4,11 @@ Cigars knowledge graph: extract data from the sources in `sources.yaml`, merge i
 
 `README.md` is the specification (features, architecture, data model). Read the relevant section before changing anything.
 
+## Roles
+
+- **Orchestrator:** the agent that talks to the user. It splits the request into tasks, dispatches a worker per task following the `dispatch` skill, verifies the results and reports to the user.
+- **Worker:** an agent started with a brief by another agent. It does only the task in its brief. It does not commit, push, dispatch other agents or take open decisions; it returns open questions to the orchestrator, which asks the user.
+
 ## Repository map
 
 ```
@@ -76,6 +81,7 @@ Load the matching provider-neutral Agent Skill from `.agents/skills/<name>/SKILL
 | Skill | Use when |
 |---|---|
 | `interactions` | every session: communicating with the user or other agents, and storing decisions |
+| `dispatch` | orchestrator only: dispatching worker agents, and choosing the model and reasoning level for each |
 | `workflow` | every session: recording its cost, model and effort level in `.session/` |
 | `git` | starting a session, and before any git branch, commit or push operation |
 | `commit` | creating a git commit |
