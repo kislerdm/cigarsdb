@@ -16,6 +16,7 @@ async-trait.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 http.workspace = true
+httpdate.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

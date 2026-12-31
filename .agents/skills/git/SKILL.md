@@ -27,4 +27,5 @@ description: Trunk-based development rules for this repository. Use at the start
 - Conflicts during the rebase:
   - `CHANGELOG.md`: git keeps the lines of both sides, see `.gitattributes`;
   - `Cargo.lock`: `git checkout --ours Cargo.lock` (the version from `origin/master`), run `cargo metadata --format-version 1 > /dev/null` to add your entries, then stage it and continue;
+  - `Cargo.toml` of the workspace: if both sides only added or changed different dependencies, keep both, sorted by name; if both changed the same dependency, report that you are blocked;
   - any other file: `git rebase --abort`, and report that you are blocked.

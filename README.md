@@ -177,14 +177,30 @@ Requirements:
   - `httpBackoffMaxRetries`: max number of http retries, type:i8, optional, default: 10.
   - `httpBackoffDelayMsInitial`: initial backoff delay in ms for the http retry, optional, type:i16, default: 100.
   - `httpBackoffDelayMsMax`: backoff delay max in ms for the http retry, optional, type:i16, ignore if not provided.
-  - `httpBackoffDelayAlgorithm`: backoff delay algorithm, optional, type:string, enum:constant,linear,exp.
-- Allows stubbing of the lower-level http transport for mocks and tests.
-- Defines the `Client` with the method `Do` that takes the `request` object and returns the `response` and error/exception.
-  - The `request` object is defined by the http method, request body as the stream and headers as hashmap.
+  - `httpBackoffDelayAlgorithm`: backoff delay algorithm, optional, type:string, enum:constant,linear,exp, default: exp.
+- Negative arguments are rejected.
+- Allows stubbing of the lower-level http transport, and of the delay, for mocks and tests.
+- Defines the `Client` with the method `send` (`do` is a Rust keyword) that takes the `request` object and returns the `response` and error/exception. Clones of the `Client` share the connections.
+  - The `request` object is defined by the http method, url, request body as the stream and headers as hashmap (`http::HeaderMap`).
   - The `response` object contains the response status code, headers and body as the stream.
-- Backoff delays using the response header `Retry-After` if it's present, otherwise, uses on the configuration set by the component that relies on the `http` adapter.
-- Data-race safety: concurrent `Do` calls do not interfere with the backoff nor with response.
-- Relies on prod-recommended http transport's configurations, i.e., the tcp timings.
+- Sends the `User-Agent` `http-client` if the request has none.
+- Retries, with any method:
+  - connection errors, timeouts and other failures to get a response; an invalid url and too many redirects are not retried;
+  - the statuses 408, 429 and 5xx, except 501, 505, 506, 508, 510 and 511.
+- Returns a response of any other status as a response, not as an error.
+- Reads the request body into memory before the first attempt, to send the same bytes with every attempt.
+- Returns the response once its head is received: a failure while its body is read is returned by the stream and is not retried.
+- When the retries are used up, returns an error with the url, the number of attempts, and the last status or cause.
+- Backoff delays before the retry `n` (starting at 1), capped by `httpBackoffDelayMsMax`, without random jitter:
+  - `constant`: `httpBackoffDelayMsInitial`;
+  - `linear`: `httpBackoffDelayMsInitial * n`;
+  - `exp`: `httpBackoffDelayMsInitial * 2^(n-1)`.
+- Backoff delays using the response header `Retry-After` (seconds or HTTP date) if it's present, otherwise, uses on the configuration set by the component that relies on the `http` adapter.
+  - A `Retry-After` of more than 120 s is not waited for: the call fails at once, the server is not called earlier than it asks.
+- Data-race safety: concurrent `send` calls do not interfere with the backoff nor with response.
+- Has no rate and no concurrency limit: the component that uses it limits its calls.
+- Relies on prod-recommended http transport's configurations, i.e., the tcp timings: the TCP, pool and redirect defaults of `reqwest`.
+  - Timeouts of every attempt: 10 s to connect, 30 s without data, 60 s in total including the response body.
 
 Tests:
 - Verify data-race safety for several calls, use stub of the underlying http transport.
