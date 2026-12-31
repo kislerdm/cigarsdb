@@ -1,0 +1,5 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-sonnet
+- level: high
+- summary: task `extractor`, step 1 (fixture and typed records) is BLOCKED; no code or fixture committed. One GET of https://cigarfinder.com/api/v1/products/ returned 200 JSON, 43810 bytes, 15 products with `count: 108062`: it does not return all records at once, contrary to `.decisions/2026-12-31-cigarfinder-fixture.md`. Paging parameters were not probed. Pitfalls: accessories are mixed in (`category_id` 8); `specifications` keys differ per seller; top-level `ring`, `length`, `country`, `wrapper` are often null while `specifications` has them; prices are integers, apparently cents, without currency. Remaining: steps 1, 2 (graphs), 3 (fetch, write, wire).
