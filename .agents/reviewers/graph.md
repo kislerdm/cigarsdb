@@ -20,6 +20,7 @@ You review graph-related changes in the cigarsdb repository. You fix what you fi
    - every mutation merges the `Commit`, which gets `createdAt` and `gitSha` on creation, and records its bookkeeping edges in the same transaction: `edgeDeleted` once per `Commit` and node, in every database, and `edgeCreated`, also for a restored edge, in the vault only;
    - every update of a node of any type records `nodeUpdated` with all previous properties;
    - `MERGE` keys are backed by a constraint or index; bulk writes use batched `UNWIND`;
+   - the reads of a query do not grow with the edges that other nodes have to the same end node, e.g. to a common `Flavor`: check them with `PROFILE`, not with `EXPLAIN`;
    - the query has a test that runs against in-memory `relate` and asserts on rows.
 4. Run `cargo test -p adapter_repo_graph --locked` from `knowledgeGraph/` and quote failures.
 

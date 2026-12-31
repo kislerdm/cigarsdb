@@ -16,6 +16,7 @@ The graph is stored with the `relate` crate: an embedded, in-process property-gr
 - Always pass values as parameters (`$name`). Never interpolate values into query text. Labels and relationship types cannot be parameters: take them only from the fixed enums that mirror the README model, never from input data.
 - Load in batches with `UNWIND $rows AS r ...`, tens of thousands of rows per statement at most.
 - Create a uniqueness constraint or an index for every property used as a `MERGE` key.
+- To match an edge between two known nodes, start at the node with few edges, i.e. the `Fact` or `Review`, and filter the end node in `WHERE` with `labels(b)[0]`, as in the example below. With the label and `idf` of both nodes in the pattern, `relate` selects the start by the average number of edges when it runs the query. It then reads all edges of an end node that many `Fact`s share, for every row: 3 s instead of 20 ms per call. `EXPLAIN` does not show it, the reads of `PROFILE` do.
 
 ## Data model rules
 
@@ -32,7 +33,8 @@ The README "Data Model" section is the source of truth.
 
   ```cypher
   UNWIND $rows AS row
-  MATCH (a:Fact {idf: row.from})-[old:shape]->(b:Vitola {idf: row.to})
+  MATCH (a:Fact {idf: row.from})-[old:shape]->(b)
+  WHERE labels(b)[0] = 'Vitola' AND b.idf = row.to
   CREATE (a)-[new:had_shape]->(b)
   SET new = properties(old)
   DELETE old

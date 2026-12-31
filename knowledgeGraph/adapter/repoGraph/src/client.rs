@@ -550,14 +550,21 @@ const CREATE_EDGES: &str = "UNWIND $rows AS row
     ON CREATE SET r.identifier = row.identifier";
 
 /// The type of an edge cannot be changed: the edge is replaced by one with the same properties.
+///
+/// The end node is only a filter, without the label in the pattern: `relate` could start from it
+/// otherwise, and would read all its edges for every row, e.g. the ones of a flavour that half of
+/// the `Fact`s have. A node has a single label.
 const DELETE_EDGES: &str = "UNWIND $rows AS row
-    MATCH (a:{from} {idf: row.from})-[old:{type}]->(b:{to} {idf: row.to})
+    MATCH (a:{from} {idf: row.from})-[old:{type}]->(b)
+    WHERE labels(b)[0] = '{to}' AND b.idf = row.to
     CREATE (a)-[new:{deleted}]->(b)
     SET new = properties(old)
     DELETE old";
 
+/// The reverse of [`DELETE_EDGES`].
 const RESTORE_EDGES: &str = "UNWIND $rows AS row
-    MATCH (a:{from} {idf: row.from})-[old:{deleted}]->(b:{to} {idf: row.to})
+    MATCH (a:{from} {idf: row.from})-[old:{deleted}]->(b)
+    WHERE labels(b)[0] = '{to}' AND b.idf = row.to
     CREATE (a)-[new:{type}]->(b)
     SET new = properties(old)
     DELETE old";

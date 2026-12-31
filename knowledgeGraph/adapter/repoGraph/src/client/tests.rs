@@ -1560,6 +1560,56 @@ fn operators(client: &Client, query: &str) -> Vec<String> {
     operators
 }
 
+/// The number of the reads of the store.
+fn reads(plan: &PlanNode) -> u64 {
+    let own = plan.metrics.as_ref().map_or(0, |v| v.db_hits);
+    own + plan.executed_children().map(reads).sum::<u64>()
+}
+
+/// Many nodes can share an end node, e.g. the placeholder of a missing image, while the most end
+/// nodes of the same type have one edge only. `EXPLAIN` does not show the difference: `relate`
+/// chooses the node to start from when it runs the query, by the average number of edges.
+#[test]
+fn writing_an_edge_does_not_read_the_ones_of_the_other_nodes() {
+    let shared = |name: &str| format!("https://example.com/{name}");
+    let images = |fact: usize, names: &[&str]| {
+        let own = names[..3].iter().map(|v| shared(&format!("{fact}/{v}")));
+        let urls = own.chain(names[3..].iter().map(|v| shared(v)));
+        let ends = urls.map(|url| (EdgeType::Media, Node::new(NodeType::Image).with("url", url)));
+        fact_with(&format!("https://x.com/{fact}"), ends)
+    };
+    let kind = (NodeType::Fact, EdgeType::Media, NodeType::Image);
+    let reads_with = |facts: usize| {
+        let client = client();
+        for names in [["1", "2", "3", "old"], ["4", "5", "6", "new"]] {
+            let graphs: Vec<_> = (1..=facts).map(|fact| images(fact, &names)).collect();
+            client.write(&graphs).unwrap();
+        }
+        client.write(&[images(0, &["1", "2", "3"])]).unwrap();
+        let mut store = client.store.lock().unwrap();
+        [
+            (DELETE_EDGES, 1, "new"),
+            (RESTORE_EDGES, 1, "old"),
+            (CREATE_EDGES, 0, "new"),
+        ]
+        .map(|(template, fact, image)| {
+            let row = map([
+                ("from", text(&format!("Facthttps://x.com/{fact}"))),
+                ("to", text(&format!("Image{}", shared(image)))),
+                ("identifier", text("x")),
+            ]);
+            let query = format!("PROFILE {}", edge_query(template, kind));
+            let rows = BTreeMap::from([("rows".to_owned(), list([row].into_iter()))]);
+            let result = store.connection.query_with_params(&query, rows).unwrap();
+            assert_eq!(result.stats.relationships_created, 1, "{query}");
+            reads(result.plan_root().unwrap())
+        })
+    };
+    let few = reads_with(10);
+    assert!(few.iter().all(|&v| v > 0), "{few:?}");
+    assert_eq!(reads_with(200), few);
+}
+
 #[test]
 fn queries_do_not_scan_the_store() {
     let client = client();

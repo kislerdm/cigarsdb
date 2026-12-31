@@ -367,6 +367,7 @@ Tests:
 - Verify that the edges of other nodes to a node of the input, and the edges of the nodes that are not in the input are left intact, use the in-memory database.
 - Verify that the edges of a node in several graphs of the array are united, use the in-memory database.
 - Verify that `Write` that only deletes, or only restores edges creates the `Commit` node, use the in-memory database.
+- Verify that creating, deleting and restoring an edge does not read the edges of the other nodes that are connected to the same end node, use the in-memory database.
 - Verify that the graph is left intact if a single `Graph` of the array is invalid, use the in-memory database.
 - Verify that `Read` returns the graphs stored by `Write` given various inputs, use the in-memory database.
 - Verify that every created and updated node is linked to the `Commit` node with `idf` equal to `runID` and the `gitSha` of its run, also after two runs with different `gitSha`, and that no `edgeCreated` is recorded, use the in-memory database.
@@ -612,7 +613,7 @@ Edges:
   - When a node is merged into the existing node with the same type and `idf`, the existing node gets the properties of the merged one, whatever its type:
     - the changed properties are updated, and the missing ones are removed.
     - all previous properties are preserved in the system edge `nodeUpdated`, one edge per update. Nothing is recorded if the properties are equal.
-  - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The `Fact` is connected to the current price with `price`, and to the previous ones with `had_price`: a query of the price history reads both. The latest `lastCheckedAt` marks the current price.
+  - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The `Fact` is connected to the current price with `price`, and to the previous ones with `had_price`: a query of the price history reads both. The latest `lastCheckedAt` marks the current price, unless the `Fact` has no edge `price`: then it has no current price.
   - `url` of a `Fact` is unique per item: if a page describes several cigars, the extractor adds a `#fragment` to the `url`.
   - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review`, `Description` and `Price` is connected to exactly one `Fact`.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
