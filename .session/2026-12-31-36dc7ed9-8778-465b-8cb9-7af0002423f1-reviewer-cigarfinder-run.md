@@ -1,0 +1,13 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-opus
+- level: xhigh
+- summary:
+  - reviewed `af38f0f6c`, the run of `extractor_cigarfinder`. The step does not have to be redone. No request to cigarfinder.com was made.
+  - fixed: an empty page ended its category with exit 0, whatever `count` told; a last page of moved, known records stopped a healthy run; the log listed every distinct unread value in one line, of megabytes in a full run; a run that stored nothing succeeded; `distinct` was not counted per category.
+  - changed as settled: a failed batch of one page is a lost page, except page 1; two failed batches in a row stop the run. `batch stored` has the `count`.
+  - tests added for: the log levels, the blocking thread of `write`, a panic of the database.
+  - trial with a local stub server: 7,200 pages in 62 s without the pauses, 135 ms per write, 1.4 GB of memory, a file of 187 MB, 106 KB of log. A second run adds 32 MB. After SIGKILL and SIGINT only whole batches are stored, and the next run completes them.
+  - unknown until the first live run: whether `count` follows `category_id`. If it is the one of the whole catalogue, every category ends with `listing ended early` and exit 1, but all records are stored.
+  - next worker: test what a server returns by mistake, e.g. an empty page with status 200, not only failures; test the level of a log line.
+  - remaining: the first live run, by the user; the scheduled GitHub workflow, to be asked.

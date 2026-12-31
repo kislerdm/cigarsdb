@@ -1,1 +1,1 @@
-cigarfinder: a batch with all pages failed stops the run, also of one page. Lost pages: exit 1 after everything else is stored.
+cigarfinder: a failed batch stops the run, unless it is one page, not page 1, and the batch before was fine. Lost pages: exit 1 at the end.

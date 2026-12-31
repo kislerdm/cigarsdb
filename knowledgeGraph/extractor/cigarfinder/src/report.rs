@@ -1,5 +1,6 @@
 //! What a run reads, stores and leaves out, and the log messages about it.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use adapter_logging::{Attrs, Logger, Value};
@@ -12,14 +13,16 @@ use crate::run::RunError;
 pub(crate) struct Listing {
     /// Number of records that the latest batch told.
     pub count: u64,
-    /// Number of the different `id`s of the records that were listed.
+    /// Number of the different `id`s of its records.
     pub distinct: u64,
 }
 
 /// The counts of a run.
 #[derive(Default)]
 pub(crate) struct Report {
+    /// Pages that were requested.
     pub pages: u64,
+    /// Pages that could not be extracted, also the ones that were not listed anymore.
     pub failed_pages: u64,
     /// Records of the pages, with the duplicates.
     pub records: u64,
@@ -44,12 +47,16 @@ impl Report {
             let line = attrs([
                 ("field", json!(field)),
                 ("count", json!(values.values().sum::<u64>())),
-                ("values", json!(values)),
+                ("distinct", json!(values.len())),
+                ("values", json!(most_frequent(values))),
             ]);
             logger.info("unread values", Some(&line));
         }
         if !self.unread_specifications.is_empty() {
-            let line = attrs([("names", json!(self.unread_specifications))]);
+            let line = attrs([
+                ("distinct", json!(self.unread_specifications.len())),
+                ("names", json!(most_frequent(&self.unread_specifications))),
+            ]);
             logger.info("unread specifications", Some(&line));
         }
 
@@ -74,7 +81,7 @@ impl Report {
             ("duplicates", json!(self.duplicates)),
             ("malformed", json!(self.malformed)),
             ("withoutGraph", json!(self.without_graph)),
-            ("skipped", json!(self.skipped)),
+            ("skipped", json!(most_frequent(&self.skipped))),
             ("categories", json!(categories)),
         ]);
         match failure {
@@ -93,6 +100,15 @@ pub(crate) fn attrs<const N: usize>(entries: [(&str, Value); N]) -> Attrs {
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
         .collect()
+}
+
+/// The entries with the largest counts: a value can differ in every record of the listing.
+fn most_frequent(counts: &BTreeMap<String, u64>) -> BTreeMap<&str, u64> {
+    const MAX_ENTRIES: usize = 100;
+    let mut entries: Vec<(&str, u64)> = counts.iter().map(|(k, &n)| (k.as_str(), n)).collect();
+    entries.sort_by_key(|&(_, count)| Reverse(count));
+    entries.truncate(MAX_ENTRIES);
+    entries.into_iter().collect()
 }
 
 /// Errors and values can quote a whole response: the log gets their start only.

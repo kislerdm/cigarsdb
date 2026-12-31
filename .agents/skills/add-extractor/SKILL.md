@@ -48,8 +48,9 @@ knowledgeGraph/extractor/<source>/
 - `adapter_http` has **no delay between requests**: the extractor keeps the server from being hit without a break. `cigarfinder` fetches batches of `ccLimit` concurrent requests and waits 1 s on the `Timer` after each.
 - Use `adapter_repo_graph` for every write: `write` blocks, call it in `tokio::task::spawn_blocking`. Do not write Cypher in an extractor; if a needed operation is missing, add it to `adapter_repo_graph` following the `neo4j` skill.
 - Use `adapter_cli` to parse the arguments, so that every extractor is run the same way. It only returns the `Config`, or an error, also for `--help`: `main.rs` prints, checks `kind` and `name`, builds the logger (`adapter_logging`, `Config::logging`) and sets the exit status. Open the database before the first request. Do not parse arguments in the extractor.
-- Log the start and the end with counts, each batch, failed pages with their url, and everything that is left out. No response bodies: cut quoted texts short.
-- A failed page does not stop the run, but the run ends with an error; a failed batch or write stops it.
+- Log the start and the end with counts, each batch, failed pages with their url, and everything that is left out. No response bodies: cut quoted texts short, and limit lists of values, which can differ in every record.
+- A failed page does not stop the run, but the run ends with an error, also if nothing could be stored. A failed batch of several pages, two failed batches in a row, or a failed write stops it.
+- Records move to later pages while a run lasts: a page of known records does not mean that the paging is broken. An empty page is the end of the listing only if its `count` says so, otherwise it is a failed page.
 - Parsing functions are pure: bytes in, typed record out. Keep fetching and parsing separate.
 
 ## Mapping to the graph

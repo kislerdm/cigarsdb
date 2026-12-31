@@ -15,7 +15,7 @@ type Fields = Map<String, Value>;
 /// A page of the products listing.
 #[derive(Debug)]
 pub struct Page {
-    /// Number of products in the whole catalogue, not only on this page.
+    /// Number of products in the whole listing, not only on this page.
     pub count: u64,
     /// The records of the page that could be read.
     pub products: Vec<Product>,
@@ -180,6 +180,16 @@ pub enum RecordError {
         /// What is wrong with the value.
         source: serde_json::Error,
     },
+}
+
+impl RecordError {
+    /// [`Product::id`], if it could be read.
+    pub(crate) fn id(&self) -> Option<u64> {
+        match self {
+            Self::NotAnObject { .. } => None,
+            Self::Field { id, .. } => *id,
+        }
+    }
 }
 
 #[derive(Deserialize)]
