@@ -26,7 +26,7 @@ description: Rust conventions for the knowledgeGraph Cargo workspace. Use when w
 - Public items have doc comments. Comments explain why, not what.
 - External systems sit behind traits defined in the adapter crates (HTTP fetch, graph repository, recommendation repository) so that apps are tested with in-memory fakes.
 - The async runtime is `tokio`. Blocking work, including `relate` calls, goes to `spawn_blocking`.
-- Logging uses `tracing` with structured fields. Never log secrets or full response bodies.
+- Logging uses `adapter_logging` with structured attributes, not `tracing`. Never log secrets or full response bodies.
 - Configuration comes from environment variables, parsed once at start-up into a typed struct.
 - Serialised field names are camelCase to match the README data model (`#[serde(rename_all = "camelCase")]`).
 - The git SHA stored in `Fact.gitSha` is injected at build time, not read at run time.

@@ -218,7 +218,7 @@ The component is defined in `../knowledgeGraph/adapter/logging`.
 Requirements:
 - Requires the arguments:
   - `kind`: component name, required, type:string, enum:extractor|api|merger.
-  - `name`: system name, required, type:string, enum:{{sourceName}}|api|merger.
+  - `name`: system name, required, type:string, enum:{{sourceName}}|api|merger. It is `api` for the `kind` `api`, `merger` for `merger`, and the name of a source for `extractor`.
   - `runID`: the ID of the execution, required, type:string
   - `level`: which messages to report, optional, type:string, enum:INFO|DEBUG|ERROR, default:INFO.
     - `INFO`: log all messages;
@@ -232,9 +232,13 @@ Requirements:
 - Each method has the following arguments:
   - `msg`: log message, required, type:string.
   - `attrs`: hash-map of the attributes, optional, type:hashmap<string,any>.
-- Logs to stdout and stderr by default.
-- Logs to the file on disk if `logPath` is specified.
+- Logs to stdout and stderr by default: the `ERROR` messages to stderr, the `INFO` and `DEBUG` messages to stdout.
+- Logs to the file on disk if `logPath` is specified, in addition to stdout and stderr. The file gets the lines of all reported messages, it is appended to, and it is created with its missing directories.
+- Initialisation fails if a required argument is missing or blank, an argument is invalid, or the file at `logPath` cannot be opened.
+- A logging call never fails: a line that cannot be written is dropped for that output only, and reported on stderr.
+- Every log message is one whole line, also with concurrent callers.
 - Logs the message as jsonl-encoded data with the attributes:
+  - `timestamp`: the time of the call, RFC 3339 text in UTC with milliseconds, e.g. `2026-12-31T20:15:04.123Z`.
   - `kind`
   - `name`
   - `runID`
@@ -246,6 +250,12 @@ Tests:
 - Verify the log message given various inputs of each method.
 - Verify `logging` init failure if required arguments not provided.
 - Verify `logging` init failure if `level` does not correspond to the enum.
+- Verify `logging` init failure if `kind` does not correspond to the enum, `name` does not fit `kind`, or `logPath` cannot be opened.
+- Verify which messages every `level` reports, and to which output.
+- Verify the `timestamp` with an injected time source.
+- Verify that the file at `logPath` is appended to, and that its missing directories are created.
+- Verify that a line that cannot be written is reported, and does not stop the caller.
+- Verify that concurrent callers get whole lines.
 
 ##### repoGraph
 
