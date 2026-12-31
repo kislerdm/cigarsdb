@@ -1,6 +1,6 @@
 //! Reading of the pack sizes and times of cigarfinder.com.
 //!
-//! What other sources need as well is in `adapter_values`.
+//! What other sources need as well is in `extractor_values`.
 
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;

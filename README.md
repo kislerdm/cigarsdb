@@ -146,7 +146,6 @@ The framework defined in `../knowledgeGraph/adapter`, with the following compone
 - `logging`: defines the logging functions.
 - `repoGraph`: defines the client to communicate to [relate db](https://relatedb.ai/).
 - `repoRecommendation`: defines the client to communicate to a postgres db to store users' requests.
-- `values`: defines the conversions of the values of the data sources that several extractors need.
 
 ##### cli
 
@@ -376,11 +375,19 @@ Tests:
 - Verify that `Write` of the unchanged data in another run creates no node except the `Commit`, use the in-memory database.
 - Verify unhappy path of `Write` and `Read` returning the non-empty error, and the failed `Write` leaving the graph intact, use the in-memory database.
 
+#### repoRecommendations
+
+TODO
+
+#### Extractors
+
+The extractors are defined in `../knowledgeGraph/extractor`: one app per source of [sources.yaml](sources.yaml), and the library `values` with the code that several of them need.
+
 ##### values
 
-The component is defined in `../knowledgeGraph/adapter/values`.
+The component is defined in `../knowledgeGraph/extractor/values`. It is a library, not the extractor of a source.
 
-It takes texts and plain values, and does not depend on another adapter. Texts are only recognised, split, or read as a number: a text that cannot be read with certainty gives no value.
+It takes texts and plain values, and depends on no app and no adapter. Texts are only recognised, split, or read as a number: a text that cannot be read with certainty gives no value.
 
 - `is_placeholder`: whether a text stands for a missing value, e.g. "N/A", or "Various".
 - `tobacco`: the `v` of the `CigarTobaccoLeafType` and of the `Country` nodes of the description of a tobacco:
@@ -388,10 +395,6 @@ It takes texts and plain values, and does not depend on another adapter. Texts a
   - any other text is one leaf type, and gives the countries that it names as whole words as well, adjectives excluded. A text with "seed" or "sandwich" gives no country.
 - `millimetres_per`, `millimetres`: the `mm` of `Length` from a unit, `in` (the constant `INCH`), `cm` or `mm`, and a decimal number. A length out of 50 to 300 mm is not read.
 - `ring_gauge`: a positive integer written with digits.
-
-#### repoRecommendations
-
-TODO
 
 ### API
 
@@ -644,11 +647,11 @@ The data sources are listed in the file [sources.yaml](sources.yaml).
 │   │   ├── http              <- http client
 │   │   ├── logging           <- logs sink client
 │   │   ├── repoGraph         <- client to the graph database
-│   │   ├── repoRecommendation <- client to the database with the users requests and feedback
-│   │   └── values            <- conversions of the source values that several extractors need
+│   │   └── repoRecommendation <- client to the database with the users requests and feedback
 │   ├── api                   <- interface access to the data graph: webUI, JSON API and MCP
 │   │   └── website           <- webUI artifacts: templates, static assets
 │   ├── extractor             <- apps to extract the data from a source and store it to a dedicated graph, one app per source
+│   │   └── values            <- library: conversions of the source values that several extractors need
 │   └── merger                <- app to merge individual source's knowedge graphs into the main knowledge graph
 └── website
     └── lp                    <- static landing page

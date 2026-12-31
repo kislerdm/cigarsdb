@@ -1,7 +1,7 @@
 //! The conversion of a [`Product`] to a graph of the data model.
 
 use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, validate};
-use adapter_values::{Tobacco, is_placeholder};
+use extractor_values::{Tobacco, is_placeholder};
 
 use crate::page::Product;
 use crate::values;
@@ -242,7 +242,7 @@ impl Builder {
                 ("ring", &product.ring),
                 ("specifications.ring", &specifications.ring),
             ],
-            adapter_values::ring_gauge,
+            extractor_values::ring_gauge,
         );
         if let Some(ring) = ring {
             self.add(
@@ -253,16 +253,16 @@ impl Builder {
 
         let unit = ("specifications.length_unit", &specifications.length_unit);
         let per_unit = if stated(&unit).is_some() {
-            self.read(&[unit], adapter_values::millimetres_per)
+            self.read(&[unit], extractor_values::millimetres_per)
         } else {
-            Some(adapter_values::INCH)
+            Some(extractor_values::INCH)
         };
         let millimetres = self.read(
             &[
                 ("length", &product.length),
                 ("specifications.length", &specifications.length),
             ],
-            |length| adapter_values::millimetres(length, per_unit?),
+            |length| extractor_values::millimetres(length, per_unit?),
         );
         if let Some(millimetres) = millimetres {
             self.add(
@@ -296,7 +296,7 @@ impl Builder {
     }
 
     /// Wrapper, binder and filler: the leaf type and the countries that
-    /// [`adapter_values::tobacco`] reads from the text.
+    /// [`extractor_values::tobacco`] reads from the text.
     fn tobaccos(&mut self, product: &Product) {
         let specifications = &product.specifications;
         let wrapper = [
@@ -320,7 +320,7 @@ impl Builder {
             let Tobacco {
                 leaf_type,
                 countries,
-            } = adapter_values::tobacco(text);
+            } = extractor_values::tobacco(text);
             if let Some(leaf_type) = leaf_type {
                 self.add_value(edge_type, NodeType::CigarTobaccoLeafType, leaf_type);
             }

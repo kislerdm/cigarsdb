@@ -36,9 +36,9 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 │   │   ├── logging/           crate adapter_logging: structured jsonl logging
 │   │   ├── repoGraph/         crate adapter_repo_graph: graph client on the `relate` crate (.rl stores)
 │   │   ├── repoRecommendation/ crate adapter_repo_recommendation: Postgres 19 client for user requests and feedback
-│   │   ├── cli/               crate adapter_cli: common command-line interface every extractor runs through
-│   │   └── values/            crate adapter_values: conversions of source values that several extractors need
+│   │   └── cli/               crate adapter_cli: common command-line interface every extractor runs through
 │   ├── extractor/<source>/    one binary crate per source in sources.yaml (extractor_<source>)
+│   ├── extractor/values/      library crate extractor_values: conversions of source values that several extractors need
 │   ├── merger/                crate merger: AWS Lambda merging one source .rl into the vault
 │   └── api/                   crate api: AWS Lambda serving HTML, JSON and MCP
 │       └── website/           web UI artifacts (htmx): templates/, static/
@@ -49,7 +49,7 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 
 Directory names are camelCase as shown. Crate (package) names are snake_case as shown.
 
-Dependency direction: `extractor/*`, `merger`, `api` → `adapter/*`. Adapter crates never depend on the apps, and apps never depend on each other. Only `adapter_repo_graph` imports `relate`; only `adapter_repo_recommendation` talks to Postgres; only `adapter_http` makes outbound HTTP calls to data sources.
+Dependency direction: `extractor/*`, `merger`, `api` → `adapter/*`. Adapter crates never depend on the apps, and apps never depend on each other. The extractors may depend on the library `extractor/values`, which depends on no app and no adapter. Only `adapter_repo_graph` imports `relate`; only `adapter_repo_recommendation` talks to Postgres; only `adapter_http` makes outbound HTTP calls to data sources.
 
 ## Toolchain
 

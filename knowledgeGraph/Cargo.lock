@@ -54,10 +54,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "adapter_values"
-version = "0.0.0"
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -711,8 +707,8 @@ dependencies = [
  "adapter_http",
  "adapter_logging",
  "adapter_repo_graph",
- "adapter_values",
  "async-trait",
+ "extractor_values",
  "futures-util",
  "serde",
  "serde_json",
@@ -728,6 +724,10 @@ dependencies = [
  "serde_json",
  "thiserror",
 ]
+
+[[package]]
+name = "extractor_values"
+version = "0.0.0"
 
 [[package]]
 name = "fancy-regex"

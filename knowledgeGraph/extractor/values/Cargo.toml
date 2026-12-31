@@ -1,5 +1,5 @@
 [package]
-name = "adapter_values"
+name = "extractor_values"
 description = "Conversions of the values of the data sources that several extractors need"
 version.workspace = true
 edition.workspace = true

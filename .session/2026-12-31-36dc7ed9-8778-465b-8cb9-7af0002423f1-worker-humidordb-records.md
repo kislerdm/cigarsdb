@@ -7,7 +7,7 @@
   - remaining steps: 2. convert `Cigar` to `adapter_repo_graph` graphs; 3. fetch, write, wire the binary (replaces `tests/binary.rs`), end-to-end tests; the scheduled workflow is to be asked.
   - step 2, undecided: the mapping of `line` and `vitola` to `CigarSeries`, `CigarName` and `Vitola`; what to do with `hidden`; `cigarType` and `shape` have no sure place in the data model (`shape` is null in all fixtures).
   - step 2: `lengthInches` and `ringGauge` are texts; `wrapper` is e.g. "Habano, Ecuador", or "Connecticut Broadleaf, United States of America".
-  - step 2: use `adapter_values` (added by another task meanwhile): `is_placeholder` before `tobacco`, `ring_gauge` for the text, `millimetres` with `INCH`.
+  - step 2: use `extractor_values` (added by another task meanwhile): `is_placeholder` before `tobacco`, `ring_gauge` for the text, `millimetres` with `INCH`.
   - step 3: `Cigar.id` is the number only: take `Fact.url` from the requested `CigarId::url`, and check that the numbers match. Ask for the sizes unless `size_count` is `Some(1)`; log a number of sizes that differs.
   - step 3: ids are not deduplicated by the parsers: do it over the whole run. Log `rejected` with the url, and `unread` once per run; cut the quoted slugs and ids.
   - step 3: no pause between batches or requests, decided by the user; `AGENTS.md`, the skill `add-extractor` and `cigarfinder-batch-delay` still say otherwise, and are corrected in a separate step.
