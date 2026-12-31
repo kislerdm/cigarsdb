@@ -21,6 +21,7 @@
 - Added the `Client` to the adapter `http`: it retries failed requests after the delay of `Retry-After`, or of a `constant`, `linear` or `exp` back-off, and gives up with an error that names the url, the attempts and the last cause.
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
 - Added the `Logger` to the adapter `logging`: it writes jsonl lines with a UTC `timestamp` to stdout and stderr, and to the file at `logPath`, filtered by `level`.
+- Added the `Config` to the adapter `cli`: the arguments of the command line, `config` and `configPath`, with the new `ccLimit`, `dbPath`, `runID`, `logLevel` and `logPath`, and early errors that name the source and the argument, also for an argument that is set in more than one source.
 
 ## 0.5.0 - 2026-11-23
 

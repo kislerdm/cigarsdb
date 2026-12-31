@@ -152,21 +152,43 @@ Requirements:
   - `httpBackoffMaxRetries`: max number of http retries, type:i8, optional, default: 10.
   - `httpBackoffDelayMsInitial`: initial backoff delay in ms for the http retry, optional, type:i16, default: 100.
   - `httpBackoffDelayMsMax`: backoff delay max in ms for the http retry, optional, type:i16, ignore if not provided.
-  - `httpBackoffDelayAlgorithm`: backoff delay algorithm, optional, type:string, enum:constant,linear,exp .
+  - `httpBackoffDelayAlgorithm`: backoff delay algorithm, optional, type:string, enum:constant,linear,exp, default: exp.
+  - `ccLimit`: max number of concurrent requests of an extractor, optional, type:int, default: 20, at least 1.
+  - `dbPath`: where the `.rl` file is stored, optional, type:string, default: `<name>.rl` in the current directory.
+  - `runID`: the ID of the execution, used for the logs and the database, optional, type:string, default: a new uuidV7 per run.
+  - `logLevel`: which messages to log, as [logging](#logging) defines its `level`, optional, type:string, enum:INFO|DEBUG|ERROR, default: INFO.
+  - `logPath`: log file on disk, optional, type:string, default: none.
   - `configPath`: path to the config json-encoded file, optional, type:string.
   - `config`: config as json-encoded string, optional, type:string.
-- Arguments precedence order:
-  1. `config`;
-  2. `configPath`;
-  3. stdin arguments.
-- Outputs the `Config` with arguments set using the arguments. This object is used by the component that uses the `cli` adapter.
+- The command line spells the arguments `--<name> <value>`, or `--<name>=<value>`, e.g. `--ccLimit 5`. `--help` lists them.
+- `config`, and the file of `configPath`, is a json object with the same names as keys, except `configPath` and `config`. The numbers are json numbers, e.g. `{"kind":"extractor","name":"cigarfinder","ccLimit":5}`.
+- Every argument is set in one source only: `config`, the file of `configPath`, or the command line. There is no precedence between them.
+  - An argument set in more than one of them is an early failure, also if the values are equal. One error names every such argument, and every source that sets it.
+  - Different arguments can come from different sources, also the required ones. `config` and `configPath` can be given together.
+  - The defaults apply to the arguments that no source sets, and do not count as set.
+- The `name` of the `kind` `api` is `api`, and of `merger` it is `merger`. An `extractor` cannot have either of these names.
+- Fails early, with an error that names the source and the argument:
+  - an unknown argument or key, or a repeated one;
+  - a value of the wrong type, including json `null`;
+  - a value out of range: a negative `httpBackoff*` number, `ccLimit` of 0, a blank string.
+- Outputs the `Config` with arguments set using the arguments. This object is used by the component that uses the `cli` adapter. The `httpBackoff*` arguments are given as the configuration of the `http` adapter, and `kind`, `name`, `runID`, `logLevel` and `logPath` as the one of the `logging` adapter.
+- Returns the errors, and the text of `--help`, to the component, and does not exit the process.
+- Leaves out:
+  - whether the `name` of an extractor is a source of [sources.yaml](sources.yaml);
+  - the extension of `dbPath`, checked by `repoGraph`, and the access to `logPath`, checked by `logging`;
+  - environment variables and subcommands.
 
 Tests:
 - Verify the output `Config` attributes given various combinations of the inputs.
+- Verify that different arguments can come from different sources, and the defaults.
+- Verify early failure if an argument is set in more than one source, with equal and different values, and that the error names every argument and source.
+- Verify that the default `runID` is a uuidV7 that comes from an injectable source.
 - Verify early failure if the config file `configPath` does not exist.
 - Verify early failure if the config file `configPath` cannot be accessed.
 - Verify early failure if the config file `configPath` cannot be deserialized from json.
 - Verify early failure if the `config` cannot be deserialized from json.
+- Verify early failure given an unknown, repeated, or missing required argument, a value of the wrong type or out of range, and a `name` that does not fit the `kind`.
+- Verify that `--help` returns the list of the arguments.
 
 ##### http
 

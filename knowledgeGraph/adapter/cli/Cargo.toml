@@ -12,10 +12,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+adapter_http.workspace = true
+adapter_logging.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
