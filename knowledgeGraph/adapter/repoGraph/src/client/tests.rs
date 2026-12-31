@@ -430,7 +430,10 @@ fn conflicting_nodes_across_graphs_are_not_stored() {
 #[test]
 fn equal_nodes_of_one_call_are_merged() {
     let client = client();
-    let graph = fact_with(URL, [name("No. 1"), name("No. 1"), price(1.0, 1)]);
+    let mut graph = fact_with(URL, [name("No. 1"), name("No. 1"), price(1.0, 1)]);
+    // The price is connected to both copies of its fact.
+    let copy = graph.add_node(fact(URL));
+    graph.add_edge(EdgeType::Price, copy, 3);
     client
         .write(&[graph.clone(), graph, fact_with(URL, [name("No. 2")])])
         .unwrap();

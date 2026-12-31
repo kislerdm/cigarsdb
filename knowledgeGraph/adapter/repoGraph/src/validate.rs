@@ -271,29 +271,30 @@ fn calculate_idf(
 ) -> Result<String, NodeError> {
     let key = node_type.key();
     let mut idf = node_type.to_string();
-    let mut append = |owner: &Node, names: &[&'static str]| {
-        for &property in names {
-            let value = owner
-                .properties
-                .get(property)
-                .ok_or(NodeError::MissingProperty { property })?;
-            idf.push_str(&value.to_string());
-        }
-        Ok(())
-    };
     if !key.fact.is_empty() {
-        let mut facts = facts.into_iter().flatten();
-        match (facts.next(), facts.count()) {
-            (Some(&fact), 0) => append(&graph.nodes[fact], key.fact)?,
-            (first, rest) => {
-                return Err(NodeError::NotOneFact {
-                    facts: usize::from(first.is_some()) + rest,
-                });
-            }
+        // The copies of a fact become one node: they are counted by their values, not by indices.
+        let facts = facts
+            .into_iter()
+            .flatten()
+            .map(|&fact| concatenate(&graph.nodes[fact], key.fact))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        if facts.len() != 1 {
+            return Err(NodeError::NotOneFact { facts: facts.len() });
         }
+        idf.extend(facts);
     }
-    append(node, key.own)?;
+    idf.push_str(&concatenate(node, key.own)?);
     Ok(idf)
+}
+
+fn concatenate(node: &Node, names: &[&'static str]) -> Result<String, NodeError> {
+    names
+        .iter()
+        .map(|&property| match node.properties.get(property) {
+            Some(value) => Ok(value.to_string()),
+            None => Err(NodeError::MissingProperty { property }),
+        })
+        .collect()
 }
 
 #[cfg(test)]

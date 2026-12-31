@@ -313,7 +313,7 @@ Requirements:
   - the value of every property corresponds to the type defined for that property, e.g., `mm` of `Length` is float64.
   - `from` and `to` of every edge are within the range of the `nodes` array.
   - the combination of the start node's type, the edge's type and the end node's type is defined in the data model, e.g., `Fact-[:shape]->Vitola`.
-  - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`.
+  - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`. The exact duplicates of a `Fact` count as one.
   - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type` and `idf`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The input is rejected if the caller provides `idf`.
 - `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates edges. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. Every update is recorded with all previous properties of the node, also if only `lastCheckedAt` of `Price` changed. The created edges are not: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
@@ -338,7 +338,7 @@ Tests:
 - Verify `Write` failure if a `Description`, `Review`, or `Price` is not connected to exactly one `Fact` in the same `Graph`.
 - Verify `Write` failure if the nodes with the same `type` and `idf` have different properties, or a property is missing in one of them, given every node type, in one graph and across the graphs of the array, and that nothing is stored, use the in-memory database.
 - Verify the `idf` value of every node type, use the in-memory database.
-- Verify that the equal nodes of the input are merged into one, and that the nodes of different types with the same `idf` are not, e.g., `Flavor` with `v` "ed" and `Flavored`, use the in-memory database.
+- Verify that the equal nodes of the input are merged into one, also if a `Price` is connected to the duplicates of its `Fact`, and that the nodes of different types with the same `idf` are not, e.g., `Flavor` with `v` "ed" and `Flavored`, use the in-memory database.
 - Verify that the existing node of every type gets the properties of the input, and that all previous properties are preserved in `nodeUpdated`, use the in-memory database.
 - Verify that the property missing in the input is removed from the existing node, and that its value is preserved in `nodeUpdated`, use the in-memory database.
 - Verify that the unchanged price updates `lastCheckedAt` of the existing `Price`, that the changed price creates a new `Price` next to the existing ones, and that the price returning to an earlier value updates the `Price` with that value, use the in-memory database.

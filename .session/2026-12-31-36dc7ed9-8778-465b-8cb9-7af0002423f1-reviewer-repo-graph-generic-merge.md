@@ -1,0 +1,12 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-fable-5-2 (reading the rules), claude-opus-5-6 (review and fixes)
+- level: xhigh
+- summary:
+  - task `adapters`, reviewed step `repo-graph-generic-merge` (`c97085331`): the merge follows the four rules of the user, and the documents agree with it. The step does not have to be redone. No change to the public API.
+  - fixed: a `Price`, `Description` or `Review` connected to two exact copies of its `Fact` in one graph was rejected with `NotOneFact`, although the README allows exact duplicates. The copies count as one `Fact` now; copies with different properties are reported as `Conflict`.
+  - verified: `nodeUpdated` written with `CREATE` is idempotent. The input has one row per node, equal nodes are skipped twice, in Rust and in the query, and a failed call is rolled back as a whole. Five updating runs of 10,000 nodes each took the same time.
+  - verified: 18 deliberate breaks of the rules, each is caught by a test.
+  - known limit: `idf` has no separator, so `Price` of shop "Shop1" for 2.5 and of shop "Shop" for 12.5 are one node if they share the `Fact`, currency and unit.
+  - pitfall: if a property changes in `model.rs` between int64 and float64, the stored values are not converted: `20` and `20.0` are equal in Cypher, but not in Rust. Every new run then adds a `Commit` without records. Migrate the stored values with such a change.
+  - next worker: an item that is repeated within a `Write` needs the same `uuid`, `createdAt` and `gitSha` of `Fact`, or has to be removed. Repeated in a later call of the run, it adds a `nodeUpdated`.

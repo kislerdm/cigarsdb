@@ -378,6 +378,11 @@ fn text_and_price_require_exactly_one_fact() {
         graph.add_edge(edge_type, 0, 2);
         assert_eq!(validate(std::slice::from_ref(&graph)), Ok(()));
 
+        // neither does the edge from a copy of the fact
+        let copy = graph.add_node(fact());
+        graph.add_edge(edge_type, copy, 2);
+        assert_eq!(validate(std::slice::from_ref(&graph)), Ok(()));
+
         let second = graph.add_node(fact().with("url", "https://example.com/cigars#2"));
         graph.add_edge(edge_type, second, 2);
         assert_eq!(
@@ -552,6 +557,23 @@ fn rejects_conflicting_facts() {
         assert_eq!(validate(&[graph_with(other)]), conflict(0, 2));
     }
     assert_eq!(validate(&[graph_with(fact())]), Ok(()));
+
+    // the copies with different properties are the reason, also if a price is connected to both
+    let mut graph = graph_with(price());
+    graph.add_edge(EdgeType::Price, 0, 2);
+    let other = graph.add_node(fact().with("gitSha", "450f8b3"));
+    graph.add_edge(EdgeType::Price, other, 2);
+    assert!(matches!(
+        validate(&[graph]),
+        Err(ValidationError::Node {
+            node: 3,
+            reason: NodeError::Conflict {
+                property: "gitSha",
+                ..
+            },
+            ..
+        })
+    ));
 }
 
 #[test]
