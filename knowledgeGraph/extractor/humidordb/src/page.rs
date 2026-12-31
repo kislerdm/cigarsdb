@@ -1,21 +1,25 @@
 //! The four responses of the API.
 //!
 //! The values are kept as sent: a number where a text is expected becomes its text, and a blank
-//! text is read as an absent one. A malformed entry of a list does not fail the response. The names
-//! of the attributes that are not read are listed in `unread`, except the ones that are left out on
-//! purpose. The error messages quote nothing of a response but slugs and ids.
+//! text is read as an absent one. A malformed entry of a list does not fail the response, and a
+//! repeated one is kept. The names of the attributes that are not read are listed in `unread`,
+//! except the ones that are left out on purpose. The error messages quote nothing of a response but
+//! the start of slugs and ids.
 
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use crate::id::{CigarId, IdError};
+use crate::id::{CigarId, IdError, shorten};
 
+/// The name of a brand, which its cigars have as well.
+const BRANDS_LEFT_OUT: &[&str] = &["name"];
 /// Attributes of the brand that are known already, and the other brands.
 const BRAND_LEFT_OUT: &[&str] = &["slug", "name", "related"];
-/// Attributes of a line: the ones of one of its sizes only, and links within the site.
+/// Attributes of a line: its name, which its cigars have as well, the ones of one of its sizes only,
+/// and links within the site.
 const LINE_LEFT_OUT: &[&str] = &[
-    "slug", "wrapper", "country", "strength", "newestId", "linePath",
+    "slug", "name", "wrapper", "country", "strength", "newestId", "linePath",
 ];
 /// What the response with the sizes tells about their line.
 const SIZES_LEFT_OUT: &[&str] = &[
@@ -54,7 +58,7 @@ pub struct Brands {
     pub brands: Vec<Brand>,
     /// The entries that could not be read.
     pub rejected: Vec<RecordError>,
-    /// Names of the attributes that are not read, e.g. `brands.logo`.
+    /// Names of the attributes that are not read, e.g. `brands.logo`, or of a malformed count.
     pub unread: BTreeSet<String>,
 }
 
@@ -63,9 +67,7 @@ pub struct Brands {
 pub struct Brand {
     /// Names the brand in the url of its lines. It is a single segment of a url path.
     pub slug: String,
-    /// Name of the brand.
-    pub name: Option<String>,
-    /// Number of the lines of the brand.
+    /// Number of the lines of the brand. Absent, if it is malformed.
     pub count: Option<u64>,
 }
 
@@ -76,7 +78,8 @@ pub struct BrandLines {
     pub lines: Vec<Line>,
     /// The entries that could not be read.
     pub rejected: Vec<RecordError>,
-    /// Names of the attributes that are not read, e.g. `brand.families.msrp`.
+    /// Names of the attributes that are not read, e.g. `brand.families.msrp`, or of a malformed
+    /// count.
     pub unread: BTreeSet<String>,
 }
 
@@ -85,9 +88,8 @@ pub struct BrandLines {
 pub struct Line {
     /// Id of one cigar of the line. It lists the sizes of the line.
     pub id: CigarId,
-    /// Name of the line.
-    pub name: Option<String>,
-    /// Number of the sizes. With 1, [`Line::id`] is the only cigar of the line.
+    /// Number of the sizes. With 1, [`Line::id`] is the only cigar of the line. Absent, if it is
+    /// malformed.
     pub size_count: Option<u64>,
 }
 
@@ -105,7 +107,8 @@ pub struct Sizes {
 /// A single cigar. Every attribute but the number may be absent.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Cigar {
-    /// The number of its [`CigarId`]; the response does not tell the kind.
+    /// The number of its [`CigarId`]; the response does not tell the kind. The caller has to check
+    /// that it is the requested one.
     pub id: u64,
     /// Brand.
     pub brand: Option<String>,
@@ -179,14 +182,14 @@ pub enum RecordError {
     /// An attribute of the entry is missing or unexpected.
     #[error(
         "entry {index} of `{list}`{}: {source}",
-        .key.as_ref().map_or_else(String::new, |key| format!(" ({key})"))
+        .key.as_ref().map_or_else(String::new, |key| format!(" ({key:?})"))
     )]
     Field {
         /// Name of the list.
         list: &'static str,
         /// Position of the entry in the list.
         index: usize,
-        /// The `slug` or `id` of the entry as sent, if it is a text.
+        /// The start of the `slug` or `id` of the entry, if it is a text.
         key: Option<String>,
         /// The attribute.
         source: FieldError,
@@ -215,7 +218,7 @@ pub enum Problem {
     /// The value is not the id of a cigar.
     #[error(transparent)]
     Id(#[from] IdError),
-    /// The slug cannot be a part of a url.
+    /// The slug cannot be a part of a url. Only its start is kept.
     #[error("not a segment of a url path: {0:?}")]
     Slug(String),
 }
@@ -237,10 +240,9 @@ pub fn parse_brands(bytes: &[u8]) -> Result<Brands, ResponseError> {
     let (brands, rejected) = read_entries(entries, "brands", "slug", |mut entry| {
         let brand = Brand {
             slug: entry.required("slug", slug)?,
-            name: entry.text("name")?,
-            count: entry.optional("count", number)?,
+            count: entry.count("count"),
         };
-        entry.unread("brands.", &[], &mut unread);
+        entry.unread("brands.", BRANDS_LEFT_OUT, &mut unread);
         Ok(brand)
     });
     Ok(Brands {
@@ -271,8 +273,7 @@ pub fn parse_brand(bytes: &[u8]) -> Result<BrandLines, ResponseError> {
     let (lines, rejected) = read_entries(entries, "families", "id", |mut entry| {
         let line = Line {
             id: entry.required("id", id)?,
-            name: entry.text("name")?,
-            size_count: entry.optional("sizeCount", number)?,
+            size_count: entry.count("sizeCount"),
         };
         entry.unread("brand.families.", LINE_LEFT_OUT, &mut unread);
         Ok(line)
@@ -366,7 +367,7 @@ fn read_entries<T>(
             rejected.push(RecordError::NotAnObject { list, index });
             continue;
         };
-        let key = fields.get(key).and_then(Value::as_str).map(str::to_owned);
+        let key = fields.get(key).and_then(Value::as_str).map(shorten);
         match read(Object(fields)) {
             Ok(record) => records.push(record),
             Err(source) => rejected.push(RecordError::Field {
@@ -425,13 +426,24 @@ impl Object {
             .filter(|text| !text.trim().is_empty()))
     }
 
+    /// Takes a count, which only tells what to expect: a malformed one does not fail the entry, but
+    /// remains as an unread attribute.
+    fn count(&mut self, field: &str) -> Option<u64> {
+        let value = self.0.get(field)?;
+        let count = value.as_u64();
+        if count.is_some() || value.is_null() {
+            self.0.remove(field);
+        }
+        count
+    }
+
     /// Adds the names of the attributes that were neither read nor left out on purpose.
     fn unread(self, path: &str, left_out: &[&str], names: &mut BTreeSet<String>) {
         names.extend(
             self.0
                 .keys()
                 .filter(|name| !left_out.contains(&name.as_str()))
-                .map(|name| format!("{path}{name}")),
+                .map(|name| format!("{path}{}", shorten(name))),
         );
     }
 }
@@ -489,7 +501,7 @@ fn slug(value: Value) -> Result<String, Problem> {
             || character.is_control()
     };
     if ["", ".", ".."].contains(&slug.as_str()) || slug.contains(unsafe_in_a_path) {
-        return Err(Problem::Slug(slug));
+        return Err(Problem::Slug(shorten(&slug)));
     }
     Ok(slug)
 }

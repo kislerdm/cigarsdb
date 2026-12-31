@@ -1,0 +1,16 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-opus-5-6
+- level: xhigh
+- summary:
+  - reviewed step 1 of the task `humidordb`, commit c98e5d7b0. No request to humidordb.com was made, the fixtures are unchanged. The step does not have to be redone.
+  - fixed: a malformed `count`, `sizeCount` or `name` cost the whole brand or line. A malformed count is now absent and listed in `unread`; the names are not read anymore, as only single cigars are stored.
+  - fixed: errors and `unread` quoted slugs, ids and names of any length, and the key of an entry unescaped. They are cut to 100 characters, and escaped in the messages.
+  - fixed: no test noticed `hidden` and `discontinued` swapped, a `shape` that is lost, blank attributes other than `wrapper`, or whole numbers as length.
+  - kept: a wrongly typed attribute fails its cigar, as in `cigarfinder`. It is the safe way: `Write` would mark the edge of an attribute that is left out as deleted.
+  - step 2: do not read an attribute that is not stored, e.g. `shape`, `cigarType` or `hidden`: a malformed one must not cost the cigar.
+  - step 3: compare `Cigar.id` with the number of the requested `CigarId`: a different one is a failed cigar, not a `Fact` under the wrong url.
+  - step 3: deduplicate `CigarId`s over the whole run. Ask for the sizes unless `size_count` is `Some(1)`. Fetch `Line.id` also if the sizes fail, are empty or do not list it.
+  - step 3: log `Brand.count` that differs from the lines, and limit the number of `rejected` and `unread` that are logged: only their length is limited.
+  - step 3: the urls of a brand and of the sizes are still to be added, next to `CigarId::url`.
+  - open: `robots.txt` was not reported as checked for `/api/community-cigars`, and its response was never seen. Check it before the first request of a `community-<n>`.

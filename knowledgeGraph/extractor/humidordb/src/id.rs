@@ -51,7 +51,7 @@ impl fmt::Display for CigarId {
     }
 }
 
-/// A text is not the id of a cigar.
+/// A text is not the id of a cigar. Only its start is kept.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("unknown form of a cigar id: {0:?}")]
 pub struct IdError(String);
@@ -68,6 +68,15 @@ impl FromStr for CigarId {
                 // another spelling of the number, e.g. "+5" or "05", is another form
                 (number.to_string() == digits).then_some(Self { kind, number })
             })
-            .ok_or_else(|| IdError(text.to_owned()))
+            .ok_or_else(|| IdError(shorten(text)))
+    }
+}
+
+/// The start of a text of the site, to quote it: it can be of any length.
+pub(crate) fn shorten(text: &str) -> String {
+    const MAX_CHARS: usize = 100;
+    match text.char_indices().nth(MAX_CHARS) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.to_owned(),
     }
 }

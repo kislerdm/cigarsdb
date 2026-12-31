@@ -47,10 +47,9 @@ fn added(number: u64) -> CigarId {
     }
 }
 
-fn line(number: u64, name: &str, size_count: u64) -> Line {
+fn line(number: u64, size_count: u64) -> Line {
     Line {
         id: added(number),
-        name: text(name),
         size_count: Some(size_count),
     }
 }
@@ -95,6 +94,8 @@ const ATTRIBUTES: [&str; 13] = [
     "discontinued",
     "hidden",
 ];
+/// The ones of them that are true or false.
+const FLAGS: [&str; 2] = ["discontinued", "hidden"];
 
 #[test]
 fn reads_every_brand_of_the_fixture() {
@@ -109,13 +110,11 @@ fn reads_every_brand_of_the_fixture() {
         read.brands[0],
         Brand {
             slug: "100-dominican".to_owned(),
-            name: text("100% Dominican"),
             count: Some(1),
         }
     );
     assert!(read.brands.contains(&Brand {
         slug: "tatuaje".to_owned(),
-        name: text("Tatuaje"),
         count: Some(107),
     }));
     for (brand, sent) in read
@@ -124,7 +123,6 @@ fn reads_every_brand_of_the_fixture() {
         .zip(raw(BRANDS)["brands"].as_array().unwrap())
     {
         assert_eq!(Some(brand.slug.as_str()), sent["slug"].as_str());
-        assert_eq!(brand.name, text_of(&sent["name"]));
         assert_eq!(brand.count, sent["count"].as_u64());
     }
 }
@@ -137,18 +135,8 @@ fn reads_every_line_of_the_brand_fixture() {
     assert!(read.rejected.is_empty(), "{:?}", read.rejected);
     assert!(read.unread.is_empty(), "{:?}", read.unread);
     assert_eq!(read.lines.len(), 107);
-    assert_eq!(
-        read.lines[..2],
-        [
-            line(5332, "10th Anniversary Commemorative", 9),
-            line(
-                42314,
-                "10th Anniversary Commemorative Belle Encre Reserva",
-                1
-            ),
-        ]
-    );
-    assert!(read.lines.contains(&line(4935, "Tattoo", 4)));
+    assert_eq!(read.lines[..2], [line(5332, 9), line(42314, 1)]);
+    assert!(read.lines.contains(&line(4935, 4)));
     let sizes: u64 = read.lines.iter().filter_map(|line| line.size_count).sum();
     assert_eq!(sizes, 253);
     for (line, sent) in read
@@ -157,7 +145,6 @@ fn reads_every_line_of_the_brand_fixture() {
         .zip(raw(BRAND)["brand"]["families"].as_array().unwrap())
     {
         assert_eq!(Some(line.id.to_string().as_str()), sent["id"].as_str());
-        assert_eq!(line.name, text_of(&sent["name"]));
         assert_eq!(line.size_count, sent["sizeCount"].as_u64());
     }
 }
@@ -290,32 +277,54 @@ fn reads_missing_null_and_blank_attributes_of_a_cigar_as_absent() {
         ..Cigar::default()
     };
     let mut nulls = json!({ "cigar": { "id": 7 } });
+    let mut blanks = nulls.clone();
     for name in ATTRIBUTES {
         nulls["cigar"][name] = Value::Null;
+        if !FLAGS.contains(&name) {
+            blanks["cigar"][name] = json!(" \u{a0}\n");
+        }
     }
 
     assert_eq!(parse_cigar(br#"{"cigar": {"id": 7}}"#).unwrap(), absent(7));
     assert_eq!(parse_cigar(&bytes(&nulls)).unwrap(), absent(7));
-    let blank = parse_cigar(&cigar_with("wrapper", json!("  "))).unwrap();
-    assert_eq!(blank.wrapper, None);
+    assert_eq!(parse_cigar(&bytes(&blanks)).unwrap(), absent(7));
+}
+
+/// The fixtures have no shape, and no cigar that is hidden or discontinued.
+#[test]
+fn reads_the_attributes_that_are_not_set_in_the_fixtures() {
+    let shape = parse_cigar(br#"{"cigar": {"id": 7, "shape": "Torpedo"}}"#).unwrap();
+    let discontinued = parse_cigar(br#"{"cigar": {"id": 7, "discontinued": true}}"#).unwrap();
+    let hidden = parse_cigar(br#"{"cigar": {"id": 7, "hidden": true}}"#).unwrap();
+
+    assert_eq!(shape.shape, text("Torpedo"));
+    assert_eq!(
+        (discontinued.discontinued, discontinued.hidden),
+        (Some(true), None)
+    );
+    assert_eq!((hidden.discontinued, hidden.hidden), (None, Some(true)));
 }
 
 /// Values are kept as sent, also a number where a text is expected, and the other way around.
 #[test]
 fn keeps_the_values_as_sent() {
     let spaced = parse_cigar(&cigar_with("wrapper", json!(" Habano,  Ecuador "))).unwrap();
-    let number = parse_cigar(&cigar_with("lengthInches", json!(5.5))).unwrap();
+    let number = parse_cigar(&cigar_with("lengthInches", json!(6.13))).unwrap();
+    let whole = parse_cigar(&cigar_with("lengthInches", json!(5))).unwrap();
+    let digits = parse_cigar(&cigar_with("ringGauge", json!("50"))).unwrap();
     let fraction = parse_cigar(&cigar_with("ringGauge", json!("52.5"))).unwrap();
 
     assert_eq!(spaced.wrapper, text(" Habano,  Ecuador "));
-    assert_eq!(number.length_inches, text("5.5"));
+    assert_eq!(number.length_inches, text("6.13"));
+    assert_eq!(whole.length_inches, text("5"));
+    assert_eq!(digits.ring_gauge, text("50"));
     assert_eq!(fraction.ring_gauge, text("52.5"));
 }
 
 #[test]
 fn names_the_attribute_of_a_cigar_with_a_wrong_type() {
     for name in ATTRIBUTES {
-        let (value, expected) = if ["discontinued", "hidden"].contains(&name) {
+        let (value, expected) = if FLAGS.contains(&name) {
             (json!("yes"), "true or false")
         } else {
             (json!(["secret"]), "a text or a number")
@@ -376,8 +385,7 @@ fn keeps_the_good_brands_next_to_the_malformed_ones() {
         { "name": "No slug" },
         { "slug": null },
         { "slug": 7 },
-        { "slug": "many", "count": "two" },
-        { "slug": "listed", "name": ["Listed"] },
+        { "slug": "a/b" },
         { "slug": "bare" },
         { "slug": "nulls", "name": null, "count": null },
     ]));
@@ -388,9 +396,9 @@ fn keeps_the_good_brands_next_to_the_malformed_ones() {
         .map(|brand| brand.slug.as_str())
         .collect();
     assert_eq!(kept, ["good", "bare", "nulls"]);
-    for brand in &read.brands[1..] {
-        assert_eq!((&brand.name, brand.count), (&None, None));
-    }
+    let counts: Vec<Option<u64>> = read.brands.iter().map(|brand| brand.count).collect();
+    assert_eq!(counts, [Some(2), None, None]);
+    assert!(read.unread.is_empty(), "{:?}", read.unread);
     assert_eq!(
         messages(&read.rejected),
         [
@@ -398,17 +406,43 @@ fn keeps_the_good_brands_next_to_the_malformed_ones() {
             "entry 2 of `brands`: field `slug`: missing",
             "entry 3 of `brands`: field `slug`: missing",
             "entry 4 of `brands`: field `slug`: expected a text",
-            "entry 5 of `brands` (many): field `count`: expected a whole number of 0 or more",
-            "entry 6 of `brands` (listed): field `name`: expected a text or a number",
+            r#"entry 5 of `brands` ("a/b"): field `slug`: not a segment of a url path: "a/b""#,
         ]
     );
+}
+
+/// A count only tells what to expect: it must not cost the cigars of a whole brand or line.
+#[test]
+fn keeps_an_entry_whose_count_cannot_be_read_and_names_the_count() {
+    for count in [json!("107"), json!(-1), json!(1.5), json!([1])] {
+        let brands = brands(&json!([{ "slug": "tatuaje", "count": count }]));
+        let lines = lines(&json!([{ "id": "added-5", "sizeCount": count }]));
+
+        assert!(brands.rejected.is_empty(), "{:?}", brands.rejected);
+        assert_eq!(brands.brands[0].count, None, "{count}");
+        assert_eq!(brands.unread, names(&["brands.count"]));
+        assert!(lines.rejected.is_empty(), "{:?}", lines.rejected);
+        assert_eq!(lines.lines[0].size_count, None, "{count}");
+        assert_eq!(lines.unread, names(&["brand.families.sizeCount"]));
+    }
+}
+
+/// The names are left out: only the ones of the single cigars are stored.
+#[test]
+fn does_not_look_at_the_names_of_a_brand_and_a_line() {
+    let brands = brands(&json!([{ "slug": "tatuaje", "name": ["Tatuaje"] }]));
+    let lines = lines(&json!([{ "id": "added-5", "name": {} }]));
+
+    assert_eq!((brands.brands.len(), lines.lines.len()), (1, 1));
+    assert!(brands.unread.is_empty(), "{:?}", brands.unread);
+    assert!(lines.unread.is_empty(), "{:?}", lines.unread);
 }
 
 /// The slug becomes a part of the url of the brand: it must not lead to another path.
 #[test]
 fn rejects_a_slug_that_would_change_the_path_of_the_request() {
     let slugs = [
-        "", ".", "..", "a/b", "a\\b", "a?b", "a#b", "%2e%2e", "a b", "a\n",
+        "", ".", "..", "a/b", "a\\b", "a?b", "a#b", "%2e%2e", "a b", "a\n", "a\0",
     ];
     let entries: Vec<Value> = slugs.iter().map(|slug| json!({ "slug": slug })).collect();
 
@@ -416,10 +450,38 @@ fn rejects_a_slug_that_would_change_the_path_of_the_request() {
 
     assert!(read.brands.is_empty(), "{:?}", read.brands);
     assert_eq!(read.rejected.len(), slugs.len());
+}
+
+/// The texts come from the site: a long one must not fill the log, nor a control character
+/// change the terminal.
+#[test]
+fn cuts_and_escapes_the_texts_that_it_quotes() {
+    let long = format!("\u{1b}/{}", "é".repeat(10_000));
+
+    let brands = brands(&json!([{ "slug": long }, { "slug": "a", long.as_str(): 1 }]));
+    let lines = lines(&json!([{ "id": long }]));
+
+    let quoted = format!(r#""\u{{1b}}/{}...""#, "é".repeat(98));
     assert_eq!(
-        read.rejected[3].to_string(),
-        r#"entry 3 of `brands` (a/b): field `slug`: not a segment of a url path: "a/b""#
+        messages(&brands.rejected),
+        [format!(
+            "entry 0 of `brands` ({quoted}): field `slug`: not a segment of a url path: {quoted}"
+        )]
     );
+    assert_eq!(
+        messages(&lines.rejected),
+        [format!(
+            "entry 0 of `families` ({quoted}): field `id`: unknown form of a cigar id: {quoted}"
+        )]
+    );
+    let unread: Vec<usize> = brands
+        .unread
+        .iter()
+        .map(|name| name.chars().count())
+        .collect();
+    assert_eq!(unread, ["brands.".len() + 100 + "...".len()]);
+    let debug = format!("{brands:?} {lines:?}");
+    assert!(debug.chars().count() < 2_000, "{}", debug.chars().count());
 }
 
 #[test]
@@ -430,34 +492,26 @@ fn keeps_the_good_lines_next_to_the_malformed_ones() {
         { "name": "No id" },
         { "id": 3 },
         { "id": "house-4", "name": "Unknown" },
-        { "id": "added-5", "sizeCount": "1" },
-        { "id": "added-6", "name": {} },
         { "id": "community-7" },
         { "id": "added-8", "name": null, "sizeCount": null },
     ]));
 
     let bare = |id| Line {
         id,
-        name: None,
         size_count: None,
     };
     let community = CigarId {
         kind: CigarKind::Community,
         number: 7,
     };
-    assert_eq!(
-        read.lines,
-        [line(1, "Good", 2), bare(community), bare(added(8))]
-    );
+    assert_eq!(read.lines, [line(1, 2), bare(community), bare(added(8))]);
     assert_eq!(
         messages(&read.rejected),
         [
             "entry 1 of `families` is not a JSON object",
             "entry 2 of `families`: field `id`: missing",
             "entry 3 of `families`: field `id`: expected a text",
-            "entry 4 of `families` (house-4): field `id`: unknown form of a cigar id: \"house-4\"",
-            "entry 5 of `families` (added-5): field `sizeCount`: expected a whole number of 0 or more",
-            "entry 6 of `families` (added-6): field `name`: expected a text or a number",
+            r#"entry 4 of `families` ("house-4"): field `id`: unknown form of a cigar id: "house-4""#,
         ]
     );
 }
@@ -484,7 +538,7 @@ fn keeps_the_good_sizes_next_to_the_malformed_ones() {
             "entry 1 of `sizes` is not a JSON object",
             "entry 2 of `sizes`: field `id`: missing",
             "entry 3 of `sizes`: field `id`: missing",
-            "entry 4 of `sizes` (added-x): field `id`: unknown form of a cigar id: \"added-x\"",
+            r#"entry 4 of `sizes` ("added-x"): field `id`: unknown form of a cigar id: "added-x""#,
         ]
     );
 }
@@ -500,6 +554,19 @@ fn reads_empty_lists() {
 
     let read = sizes(&json!([]));
     assert!(read.cigars.is_empty() && read.rejected.is_empty());
+}
+
+/// The same cigar can be listed by several lines and brands, hence only the run can leave out the
+/// repeated ones.
+#[test]
+fn keeps_repeated_entries() {
+    let brands = brands(&json!([{ "slug": "a" }, { "slug": "a" }]));
+    let lines = lines(&json!([{ "id": "added-1" }, { "id": "added-1" }]));
+    let sizes = sizes(&json!([{ "id": "added-1" }, { "id": "added-1" }]));
+
+    assert_eq!(brands.brands.len(), 2);
+    assert_eq!(lines.lines.len(), 2);
+    assert_eq!(sizes.cigars, [added(1), added(1)]);
 }
 
 /// The sizes are what the site lists, `sizeCount` is only what the brand tells: both are kept.
