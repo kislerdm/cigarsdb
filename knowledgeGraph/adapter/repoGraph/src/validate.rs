@@ -1,9 +1,10 @@
 //! Validation of the input against the data model, and calculation of `idf`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use url::Url;
-use uuid::{Uuid, Version};
+use url::{SyntaxViolation, Url};
+use uuid::{Uuid, Variant, Version};
 
 use crate::error::{EdgeError, GraphError, NodeError, ValidationError};
 use crate::graph::{Edge, Graph, Node, Value};
@@ -21,20 +22,16 @@ pub fn validate(graphs: &[Graph]) -> Result<(), ValidationError> {
 }
 
 /// A graph that follows the data model.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the client, which is the next step")
-)]
 #[derive(Debug)]
 pub(crate) struct ValidGraph<'a> {
     pub(crate) nodes: Vec<ValidNode<'a>>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the client, which is the next step")
+    )]
     pub(crate) edges: Vec<ValidEdge>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the client, which is the next step")
-)]
 #[derive(Debug)]
 pub(crate) struct ValidNode<'a> {
     pub(crate) node_type: NodeType,
@@ -51,11 +48,13 @@ pub(crate) struct ValidEdge {
 
 /// Validates all graphs, and calculates `idf` of their nodes.
 pub(crate) fn check(graphs: &[Graph]) -> Result<Vec<ValidGraph<'_>>, ValidationError> {
-    graphs
+    let graphs = graphs
         .iter()
         .enumerate()
         .map(|(index, graph)| check_graph(index, graph))
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    check_conflicts(&graphs)?;
+    Ok(graphs)
 }
 
 fn check_graph(index: usize, graph: &Graph) -> Result<ValidGraph<'_>, ValidationError> {
@@ -157,16 +156,72 @@ fn check_node(node: &Node) -> Result<NodeType, NodeError> {
     Ok(node_type)
 }
 
+/// Verifies that the nodes with the same `idf` agree on the property that is updated on merge.
+///
+/// Otherwise they would update each other every time the same input is written.
+fn check_conflicts(graphs: &[ValidGraph<'_>]) -> Result<(), ValidationError> {
+    let mut first_nodes = HashMap::new();
+    for (graph_index, graph) in graphs.iter().enumerate() {
+        for (node_index, node) in graph.nodes.iter().enumerate() {
+            let Some(property) = node.node_type.updatable_property() else {
+                continue;
+            };
+            let value = node.properties.get(property);
+            let &mut (first_graph, first_node, first_value) = first_nodes
+                .entry(node.idf.as_str())
+                .or_insert((graph_index, node_index, value));
+            if value != first_value {
+                return Err(ValidationError::Node {
+                    graph: graph_index,
+                    node: node_index,
+                    node_type: node.node_type.to_string(),
+                    reason: NodeError::Conflict {
+                        property,
+                        idf: node.idf.clone(),
+                        graph: first_graph,
+                        node: first_node,
+                    },
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 fn has_type(value: &Value, value_type: PropertyType) -> bool {
     match (value_type, value) {
         (PropertyType::String, Value::String(_)) | (PropertyType::Int, Value::Int(_)) => true,
         (PropertyType::Float, Value::Float(v)) => v.is_finite(),
-        (PropertyType::Url, Value::String(v)) => Url::parse(v).is_ok_and(|url| url.has_host()),
-        (PropertyType::UuidV7, Value::String(v)) => {
-            Uuid::parse_str(v).is_ok_and(|uuid| uuid.get_version() == Some(Version::SortRand))
-        }
+        (PropertyType::Url, Value::String(v)) => is_url(v),
+        (PropertyType::UuidV7, Value::String(v)) => Uuid::parse_str(v).is_ok_and(|uuid| {
+            uuid.get_version() == Some(Version::SortRand) && uuid.get_variant() == Variant::RFC4122
+        }),
         _ => false,
     }
+}
+
+/// Whether the text is an absolute URL with a host as is.
+///
+/// The parser repairs some invalid texts, e.g. it ignores the surrounding spaces. They are
+/// rejected, because the text is stored and used in `idf` without the repair.
+fn is_url(text: &str) -> bool {
+    let repaired = Cell::new(false);
+    let on_violation = |violation| {
+        if matches!(
+            violation,
+            SyntaxViolation::Backslash
+                | SyntaxViolation::C0SpaceIgnored
+                | SyntaxViolation::ExpectedDoubleSlash
+                | SyntaxViolation::TabOrNewlineIgnored
+        ) {
+            repaired.set(true);
+        }
+    };
+    Url::options()
+        .syntax_violation_callback(Some(&on_violation))
+        .parse(text)
+        .is_ok_and(|url| url.has_host())
+        && !repaired.get()
 }
 
 fn check_edge(edge: &Edge, node_types: &[NodeType]) -> Result<ValidEdge, EdgeError> {

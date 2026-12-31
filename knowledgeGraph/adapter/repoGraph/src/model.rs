@@ -268,6 +268,16 @@ impl NodeType {
             _ => Key::Own(&["v"]),
         }
     }
+
+    /// The property that is updated when the node is merged into the existing one. All other
+    /// properties keep their original values.
+    pub(crate) const fn updatable_property(self) -> Option<&'static str> {
+        match self {
+            Self::Description | Self::Review => Some("v"),
+            Self::Image | Self::Video => Some("info"),
+            _ => None,
+        }
+    }
 }
 
 /// The allowed combinations of the start node, the edge and the end nodes.
@@ -466,6 +476,22 @@ mod tests {
                         .any(|p| p.name == *name && !p.optional),
                     "{node_type}: {name}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn updatable_properties_do_not_identify_the_node() {
+        for node_type in NodeType::ALL {
+            let Some(name) = node_type.updatable_property() else {
+                continue;
+            };
+            assert!(
+                node_type.properties().iter().any(|p| p.name == name),
+                "{node_type}: {name}"
+            );
+            if let Key::Own(names) = node_type.key() {
+                assert!(!names.contains(&name), "{node_type}: {name}");
             }
         }
     }

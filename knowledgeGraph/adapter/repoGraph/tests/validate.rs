@@ -9,6 +9,8 @@ use adapter_repo_graph::{
 
 const UUID_V7: &str = "019b7a2c-5d1e-7c3a-9f00-0123456789ab";
 const UUID_V4: &str = "3f2b8c1e-4d5a-4b6c-8d7e-0123456789ab";
+/// The version is 7, but the variant is not the one of the UUID standard.
+const UUID_WRONG_VARIANT: &str = "019b7a2c-5d1e-7c3a-0f00-0123456789ab";
 
 fn fact() -> Node {
     Node::new(NodeType::Fact)
@@ -185,7 +187,7 @@ fn rejects_property_not_in_the_data_model() {
 
 #[test]
 fn rejects_property_of_the_wrong_type() {
-    let cases: [(Node, &'static str, PropertyType, Value); 11] = [
+    let cases: [(Node, &'static str, PropertyType, Value); 12] = [
         (vitola(), "v", PropertyType::String, 1.into()),
         (
             Node::new(NodeType::Length),
@@ -226,6 +228,12 @@ fn rejects_property_of_the_wrong_type() {
             "mailto:info@example.com".into(),
         ),
         (fact(), "uuid", PropertyType::UuidV7, UUID_V4.into()),
+        (
+            fact(),
+            "uuid",
+            PropertyType::UuidV7,
+            UUID_WRONG_VARIANT.into(),
+        ),
         (fact(), "uuid", PropertyType::UuidV7, "1".into()),
     ];
     for (node, property, expected, value) in cases {
@@ -247,6 +255,36 @@ fn rejects_float_that_is_not_a_number() {
         node_error(Node::new(NodeType::Length).with("mm", f64::NAN)),
         NodeError::WrongPropertyType { property: "mm", .. }
     ));
+}
+
+#[test]
+fn rejects_url_that_the_parser_repairs() {
+    // `idf` takes the url as is: every spelling would become another node
+    for url in [
+        " https://example.com/1",
+        "https://example.com/1\n",
+        "https://example.com/\t1",
+        "https:example.com/1",
+        "https:///example.com/1",
+        "https:\\\\example.com\\1",
+    ] {
+        for node in [fact(), Node::new(NodeType::Image)] {
+            assert_eq!(
+                node_error(node.with("url", url)),
+                NodeError::WrongPropertyType {
+                    property: "url",
+                    expected: PropertyType::Url,
+                    value: url.into(),
+                }
+            );
+        }
+    }
+    for url in [
+        "https://example.com/my image.jpg?a=1|2#No. 2 – Díaz",
+        "HTTP://Example.com",
+    ] {
+        assert_eq!(validate(&[graph_with(fact().with("url", url))]), Ok(()));
+    }
 }
 
 #[test]
@@ -354,6 +392,130 @@ fn review_edge_does_not_count_as_a_fact() {
     ));
 }
 
+/// `Fact-[:textInfo]->Description|Review`, or `Fact-[:media]->Image|Video`.
+fn graph_with_end(edge_type: EdgeType, end: Node) -> Graph {
+    let mut graph = graph_with(end);
+    graph.add_edge(edge_type, 0, 2);
+    graph
+}
+
+/// Two nodes with the same `idf`, and different values of the property that is updated on merge.
+fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
+    let mut cases = vec![];
+    for node_type in [NodeType::Description, NodeType::Review] {
+        let node = Node::new(node_type);
+        cases.push((
+            EdgeType::TextInfo,
+            node.clone().with("v", "Great stick"),
+            node.with("v", "Bad stick"),
+            "v",
+            format!("{node_type}https://example.com/cigars#1"),
+        ));
+    }
+    for node_type in [NodeType::Image, NodeType::Video] {
+        let node = Node::new(node_type).with("url", "https://example.com/1");
+        for (first, second) in [
+            (node.clone().with("info", "front"), node.clone()),
+            (node.clone(), node.clone().with("info", "front")),
+            (
+                node.clone().with("info", "front"),
+                node.with("info", "back"),
+            ),
+        ] {
+            cases.push((
+                EdgeType::Media,
+                first,
+                second,
+                "info",
+                format!("{node_type}https://example.com/1"),
+            ));
+        }
+    }
+    cases
+}
+
+#[test]
+fn rejects_conflicting_nodes_across_graphs() {
+    for (edge_type, first, second, property, idf) in conflicts() {
+        let node_type = first.r#type.clone();
+        let input = [
+            valid_graph(),
+            graph_with_end(edge_type, first.clone()),
+            graph_with_end(edge_type, first),
+            graph_with_end(edge_type, second),
+        ];
+        assert_eq!(validate(&input[..3]), Ok(()), "identical nodes are valid");
+        assert_eq!(
+            validate(&input),
+            Err(ValidationError::Node {
+                graph: 3,
+                node: 2,
+                node_type,
+                reason: NodeError::Conflict {
+                    property,
+                    idf,
+                    graph: 1,
+                    node: 2,
+                },
+            })
+        );
+    }
+}
+
+#[test]
+fn rejects_conflicting_nodes_in_one_graph() {
+    for (edge_type, first, second, property, idf) in conflicts() {
+        let node_type = first.r#type.clone();
+        let mut graph = graph_with_end(edge_type, first.clone());
+        let same = graph.add_node(first);
+        graph.add_edge(edge_type, 0, same);
+        assert_eq!(validate(std::slice::from_ref(&graph)), Ok(()));
+
+        let other = graph.add_node(second);
+        graph.add_edge(edge_type, 0, other);
+        assert_eq!(
+            validate(&[graph]),
+            Err(ValidationError::Node {
+                graph: 0,
+                node: other,
+                node_type,
+                reason: NodeError::Conflict {
+                    property,
+                    idf,
+                    graph: 0,
+                    node: 2,
+                },
+            })
+        );
+    }
+}
+
+#[test]
+fn different_texts_of_different_facts_are_valid() {
+    let text = |url: &str, v: &str| {
+        let text = Node::new(NodeType::Description).with("v", v);
+        let mut graph = graph_with_end(EdgeType::TextInfo, text);
+        graph.nodes[0] = fact().with("url", url);
+        graph
+    };
+    let input = [
+        text("https://example.com/cigars#1", "Great stick"),
+        text("https://example.com/cigars#2", "Bad stick"),
+    ];
+    assert_eq!(validate(&input), Ok(()));
+}
+
+#[test]
+fn repeated_fact_can_have_different_properties() {
+    // the merged fact keeps its original properties, the repeated one does not update them
+    let mut graph = valid_graph();
+    graph.nodes[0] = fact()
+        .with("uuid", "019b7a2c-5d1e-7c3a-9f00-ba9876543210")
+        .with("createdAt", 1_767_225_600_i64)
+        .with("gitSha", "450f8b3");
+    assert_eq!(validate(&[valid_graph(), graph]), Ok(()));
+}
+
 #[test]
 fn error_message_identifies_the_input() {
     let node = Node::new(NodeType::Length).with("mm", 124);
@@ -368,5 +530,14 @@ fn error_message_identifies_the_input() {
         validate(&[graph]).unwrap_err().to_string(),
         "invalid edge `id` (graph 0, edge 1): \
          `CigarName-[:id]->Fact` is not defined in the data model"
+    );
+    let text =
+        |v: &str| graph_with_end(EdgeType::TextInfo, Node::new(NodeType::Review).with("v", v));
+    assert_eq!(
+        validate(&[text("Great stick"), text("Bad stick")])
+            .unwrap_err()
+            .to_string(),
+        "invalid node `Review` (graph 1, node 2): property `v` differs from the node \
+         (graph 0, node 2) with the same `idf` `Reviewhttps://example.com/cigars#1`"
     );
 }

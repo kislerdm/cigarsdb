@@ -262,6 +262,7 @@ Requirements:
   - the value of every property corresponds to the type defined for that property, e.g., `mm` of `Length` is float64.
   - `from` and `to` of every edge are within the range of the `nodes` array.
   - the combination of the start node's type, the edge's type and the end node's type is defined in the data model, e.g., `Fact-[:shape]->Vitola`.
+  - the nodes with the same `idf` across all graphs of the array have the same value, or the same absence, of the property that is updated on merge: `v` of `Description` and `Review`, `info` of `Image` and `Video`. The repeated `Fact` can have different `uuid`, `createdAt` and `gitSha`.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `idf`. The input is rejected if the caller provides `idf`.
 - `Write` records every mutation against the system node `Commit` with the property `idf` set to `runID`. The mutation and its `Commit` records are written in the same transaction.
 - `Write` is idempotent: repeating the call with the same input changes nothing and adds no `Commit` records.
@@ -283,6 +284,7 @@ Tests:
 - Verify `Write` failure if the combination of the start node, edge and end node is not defined in the data model, e.g., `Vitola-[:shape]->Fact`.
 - Verify `Write` failure if `idf` is provided by the caller.
 - Verify `Write` failure if a `Description`, or `Review` is not connected to exactly one `Fact` in the same `Graph`.
+- Verify `Write` failure if the nodes with the same `idf` in the array have different `v` of `Description`, or `Review`, or different `info` of `Image`, or `Video`.
 - Verify the `idf` value of every node type, use the in-memory database.
 - Verify that the nodes with the same `idf` are merged into one, and that the merged `Fact` keeps its original `uuid`, `createdAt` and `gitSha`, use the in-memory database.
 - Verify that the changed `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated, and that the previous properties are preserved in `nodeUpdated`, use the in-memory database.

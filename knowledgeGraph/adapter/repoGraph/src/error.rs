@@ -57,6 +57,18 @@ pub enum NodeError {
     /// Applies to `Description` and `Review`, which are identified by their `Fact`.
     #[error("the node must be connected to exactly one `Fact` of its graph, got {facts}")]
     NotOneFact { facts: usize },
+    /// Applies to the property that is updated on merge: `v` of `Description` and `Review`, `info`
+    /// of `Image` and `Video`. `graph` and `node` locate the first node with that `idf`.
+    #[error(
+        "property `{property}` differs from the node (graph {graph}, node {node}) \
+         with the same `idf` `{idf}`"
+    )]
+    Conflict {
+        property: &'static str,
+        idf: String,
+        graph: usize,
+        node: usize,
+    },
 }
 
 /// Why an edge is invalid.

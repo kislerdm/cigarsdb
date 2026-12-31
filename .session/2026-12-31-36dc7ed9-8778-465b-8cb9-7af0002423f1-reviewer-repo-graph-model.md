@@ -1,0 +1,13 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-fable (reading), claude-opus (review and fixes)
+- level: xhigh
+- summary:
+  - task `adapters`, reviewed step 1 (`450f8b304`): the types, the data model and `idf` match the README. The step does not have to be redone.
+  - fixed: nodes with the same `idf` and different `v` or `info` in one input are rejected with `NodeError::Conflict`; urls that the parser repairs, e.g. untrimmed, are rejected; uuids with a wrong variant are rejected.
+  - step 2: `validate::check` guarantees that one input holds a single value per updatable property and `idf`. Take the property to update from `NodeType::updatable_property`.
+  - step 2: only one `expect(dead_code)` is left, on `ValidGraph::edges`. Remove it once the client reads the field.
+  - step 2: a repeated `Fact` with different `uuid`, `createdAt` or `gitSha` is valid: keep the first one.
+  - step 2: an empty array is valid: write nothing, and no `Commit`.
+  - step 2, not defined in the README: whether `Image` or `Video` without `info` clears the stored `info`. Ask the orchestrator.
+  - not caught by the validation: different `info` of one url in separate `Write` calls. They update each other on every run, so an extractor has to choose one `info` per url.

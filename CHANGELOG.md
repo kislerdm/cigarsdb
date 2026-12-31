@@ -11,6 +11,7 @@
 - Added the Cargo workspace with the skeleton of the adapters `cli`, `http`, `logging` and `repoGraph`, and of the extractor `cigarfinder`.
 - Added the types `Graph`, `Node` and `Edge`, the validation against the data model and the calculation of `idf` to the adapter `repoGraph`.
 - Added the reading of a page of products of the cigarfinder.com API to the extractor `cigarfinder`; a malformed record is reported without failing the page.
+- Added the validation to the adapter `repoGraph` that rejects the nodes with the same `idf` and different texts, or `info`, in one input.
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
 
 ## 0.5.0 - 2026-11-23
