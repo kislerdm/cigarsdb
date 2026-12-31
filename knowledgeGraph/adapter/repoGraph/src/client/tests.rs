@@ -137,16 +137,80 @@ fn price(v: f64, last_checked_at: i64) -> (EdgeType, Node) {
     (EdgeType::Price, price)
 }
 
-/// The amounts of the stored prices with the time of their last check.
+/// The price history: the amounts of all prices with the time of their last check.
 fn stored_prices(client: &Client) -> Vec<Vec<DbValue>> {
     rows(
         client,
-        "MATCH (:Fact)-[:price]->(n:Price) RETURN n.v, n.lastCheckedAt ORDER BY n.v",
+        "MATCH (:Fact)-[:price|had_price]->(n:Price) RETURN n.v, n.lastCheckedAt ORDER BY n.v",
+    )
+}
+
+/// The amounts of the current prices.
+fn current_prices(client: &Client) -> Vec<DbValue> {
+    column(
+        client,
+        "MATCH (:Fact)-[:price]->(n:Price) RETURN n.v ORDER BY n.v",
     )
 }
 
 fn price_row(v: f64, last_checked_at: i64) -> Vec<DbValue> {
     vec![DbValue::Float(v), DbValue::Int(last_checked_at)]
+}
+
+fn strength(v: &str) -> (EdgeType, Node) {
+    let node = Node::new(NodeType::CigarStrength).with("v", v);
+    (EdgeType::Experience, node)
+}
+
+fn flavor(v: &str) -> (EdgeType, Node) {
+    (
+        EdgeType::Experience,
+        Node::new(NodeType::Flavor).with("v", v),
+    )
+}
+
+/// The start node, the type and the end node of the stored edges, without the ones of the commits.
+/// No edge is stored as an active and a deleted one.
+fn edges(client: &Client) -> Vec<[String; 3]> {
+    let edges: Vec<[String; 3]> = texts(
+        client,
+        "MATCH (a)-[r]->(b) WHERE NOT a:Commit
+         RETURN a.idf, type(r), b.idf ORDER BY a.idf, b.idf, type(r)",
+    )
+    .into_iter()
+    .map(|row| row.try_into().unwrap())
+    .collect();
+    let distinct: BTreeSet<_> = edges
+        .iter()
+        .map(|[from, edge_type, to]| (from, edge_type.trim_start_matches("had_"), to))
+        .collect();
+    assert_eq!(distinct.len(), edges.len(), "{edges:?}");
+    edges
+}
+
+fn edge(url: &str, edge_type: &str, to: &str) -> [String; 3] {
+    [format!("Fact{url}"), edge_type.into(), to.into()]
+}
+
+/// The properties of the edges by their start and end nodes, whatever their types are.
+fn edge_properties(client: &Client) -> Vec<Vec<DbValue>> {
+    rows(
+        client,
+        "MATCH (a)-[r]->(b) WHERE NOT a:Commit
+         RETURN a.idf, b.idf, properties(r) ORDER BY a.idf, b.idf, r.identifier",
+    )
+}
+
+/// The commits with the nodes that have lost an edge.
+fn deletions(client: &Client) -> Vec<Vec<String>> {
+    texts(
+        client,
+        "MATCH (c:Commit)-[r:edgeDeleted]->(n) RETURN c.idf, n.idf ORDER BY c.idf, n.idf",
+    )
+}
+
+fn deletion(run_id: &str, idf: &str) -> Vec<String> {
+    vec![run_id.to_owned(), idf.to_owned()]
 }
 
 fn image(info: Option<&str>) -> Node {
@@ -282,7 +346,9 @@ fn values_and_previous_states_survive_reopening() {
         let text = Node::new(NodeType::Description).with("v", text);
         let changed = [(EdgeType::Media, image(info)), (EdgeType::TextInfo, text)];
         let numbers = floats.map(length).into_iter().chain(ints.map(gauge));
-        [fact_with(URL, ends.chain(numbers).chain(changed))]
+        let deleted = [strength(info.unwrap_or("none"))];
+        let ends = ends.chain(numbers).chain(changed).chain(deleted);
+        [fact_with(URL, ends)]
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("db.rl");
@@ -292,6 +358,8 @@ fn values_and_previous_states_survive_reopening() {
     client.write(&input(None, "first")).unwrap();
     client.write(&input(Some("front"), "second")).unwrap();
     assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 2);
+    assert_eq!(count(&client, "()-[:had_experience]->()"), 1);
+    assert_eq!(deletions(&client).len(), 2);
     let before = dump(&client);
     drop(client);
 
@@ -559,6 +627,7 @@ fn changed_price_is_a_new_node() {
         stored_prices(&client),
         [price_row(9.5, 1), price_row(10.5, 2)]
     );
+    assert_eq!(current_prices(&client), [DbValue::Float(10.5)]);
     assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
 
     // The price returns to the first value: its node is the current one again.
@@ -567,6 +636,7 @@ fn changed_price_is_a_new_node() {
         stored_prices(&client),
         [price_row(9.5, 3), price_row(10.5, 2)]
     );
+    assert_eq!(current_prices(&client), [DbValue::Float(9.5)]);
     assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 1);
 }
 
@@ -644,6 +714,349 @@ fn missing_property_is_removed() {
     assert_eq!(count(&client, previous), 1);
 }
 
+/// Every run states another strength, and the last one the first strength again.
+#[test]
+fn an_attribute_that_changes_and_returns_has_one_active_edge() {
+    let fact = format!("Fact{URL}");
+    let [medium, full] = ["CigarStrengthMedium", "CigarStrengthFull"];
+    let input = |v| [fact_with(URL, [name("No. 2"), strength(v)])];
+    let identifier = |client: &Client, to: &str| {
+        let query = format!("MATCH (:Fact)-[r]->({{idf: '{to}'}}) RETURN r.identifier");
+        texts(client, &query).concat()
+    };
+
+    let mut client = client();
+    client.write(&input("Medium")).unwrap();
+    let first = identifier(&client, medium);
+    let name_edge = identifier(&client, "CigarNameNo. 2");
+    assert_eq!(deletions(&client), Vec::<Vec<String>>::new());
+
+    client = next_run(client, "run-2");
+    client.write(&input("Full")).unwrap();
+    let second = identifier(&client, full);
+    assert_eq!(
+        edges(&client),
+        [
+            edge(URL, "id", "CigarNameNo. 2"),
+            edge(URL, "experience", full),
+            edge(URL, "had_experience", medium),
+        ]
+    );
+    assert_eq!(identifier(&client, medium), first);
+    let deleted = [deletion("run-2", medium), deletion("run-2", &fact)];
+    assert_eq!(deletions(&client), deleted);
+
+    client = next_run(client, "run-3");
+    client.write(&input("Medium")).unwrap();
+    assert_eq!(
+        edges(&client),
+        [
+            edge(URL, "id", "CigarNameNo. 2"),
+            edge(URL, "had_experience", full),
+            edge(URL, "experience", medium),
+        ]
+    );
+    assert_eq!(identifier(&client, medium), first);
+    assert_eq!(identifier(&client, full), second);
+    assert_eq!(identifier(&client, "CigarNameNo. 2"), name_edge);
+    assert!(first.len() == 1 && first < second, "{first:?}, {second:?}");
+    // The return of the edge is not recorded.
+    let deleted = [
+        &deleted[..],
+        &[deletion("run-3", full), deletion("run-3", &fact)],
+    ]
+    .concat();
+    assert_eq!(deletions(&client), deleted);
+    assert_eq!(count(&client, "()-[:edgeCreated]->()"), 0);
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
+
+    let before = dump(&client);
+    for run_id in ["run-3", "run-4"] {
+        client = next_run(client, run_id);
+        client.write(&input("Medium")).unwrap();
+        assert_eq!(dump(&client), before);
+    }
+}
+
+/// Every edge of the data model is deleted and restored with all its properties, and nothing else
+/// changes.
+#[test]
+fn every_edge_is_deleted_and_restored() {
+    for &(from, edge_type, ends) in EDGES {
+        for &to in ends {
+            let place = Node::new(NodeType::Place).with("v", "sea side");
+            let (mut full, idfs) = graph(from, edge_type, to);
+            let mut reduced = full.clone();
+            reduced.nodes.pop();
+            reduced.edges.pop();
+            for graph in [&mut full, &mut reduced] {
+                let place = graph.add_node(place.clone());
+                graph.add_edge(EdgeType::Experience, 0, place);
+            }
+
+            let client = client();
+            client.write(std::slice::from_ref(&full)).unwrap();
+            rows(
+                &client,
+                "MATCH (a)-[r]->() WHERE NOT a:Commit SET r.note = 'kept'",
+            );
+            let (before, properties) = (edges(&client), edge_properties(&client));
+            let nodes = count(&client, "(n)");
+
+            let client = next_run(client, "run-2");
+            client.write(std::slice::from_ref(&reduced)).unwrap();
+            let [start, end] = [&idfs[idfs.len() - 2], &idfs[idfs.len() - 1]];
+            let expected: Vec<_> = before
+                .iter()
+                .cloned()
+                .map(|[from, stored, to]| {
+                    let is_deleted = &from == start && &to == end;
+                    let prefix = if is_deleted { "had_" } else { "" };
+                    [from, format!("{prefix}{stored}"), to]
+                })
+                .collect();
+            assert_eq!(edges(&client), expected);
+            assert_eq!(edge_properties(&client), properties);
+            let mut deleted = [deletion("run-2", start), deletion("run-2", end)];
+            deleted.sort();
+            assert_eq!(deletions(&client), deleted);
+            // Only the second `Commit` is new.
+            assert_eq!(count(&client, "(n)"), nodes + 1);
+
+            let client = next_run(client, "run-3");
+            client.write(std::slice::from_ref(&full)).unwrap();
+            assert_eq!(edges(&client), before);
+            assert_eq!(edge_properties(&client), properties);
+            assert_eq!(deletions(&client), deleted);
+        }
+    }
+}
+
+#[test]
+fn one_of_several_values_is_deleted_and_another_one_is_added() {
+    let input = |flavors: [&str; 3]| [fact_with(URL, flavors.map(flavor))];
+    let client = client();
+    client.write(&input(["cocoa", "earth", "pepper"])).unwrap();
+    client.write(&input(["cocoa", "nuts", "pepper"])).unwrap();
+    assert_eq!(
+        edges(&client),
+        [
+            edge(URL, "experience", "Flavorcocoa"),
+            edge(URL, "had_experience", "Flavorearth"),
+            edge(URL, "experience", "Flavornuts"),
+            edge(URL, "experience", "Flavorpepper"),
+        ]
+    );
+    let fact = format!("Fact{URL}");
+    assert_eq!(
+        deletions(&client),
+        [deletion(RUN, &fact), deletion(RUN, "Flavorearth")]
+    );
+}
+
+/// The type of the edge counts: the same country is not the one of the wrapper anymore.
+#[test]
+fn edges_of_different_types_between_the_same_nodes_are_independent() {
+    let country = |edge_type| (edge_type, Node::new(NodeType::Country).with("v", "Cuba"));
+    let client = client();
+    client
+        .write(&[fact_with(
+            URL,
+            [EdgeType::Wrapper, EdgeType::Filler].map(country),
+        )])
+        .unwrap();
+    client
+        .write(&[fact_with(
+            URL,
+            [EdgeType::Binder, EdgeType::Filler].map(country),
+        )])
+        .unwrap();
+    assert_eq!(
+        edges(&client),
+        ["binder", "filler", "had_wrapper"].map(|v| edge(URL, v, "CountryCuba"))
+    );
+}
+
+#[test]
+fn the_last_edge_of_a_node_is_deleted() {
+    const OTHER_URL: &str = "https://x.com/2";
+    let other = || fact_with(OTHER_URL, [name("No. 2")]);
+    let client = client();
+    client
+        .write(&[fact_with(URL, [name("No. 1")]), other()])
+        .unwrap();
+
+    // The first `Fact` is in the input, without any edge.
+    let mut graph = other();
+    graph.add_node(fact(URL));
+    let client = next_run(client, "run-2");
+    client.write(&[graph]).unwrap();
+    assert_eq!(
+        edges(&client),
+        [
+            edge(URL, "had_id", "CigarNameNo. 1"),
+            edge(OTHER_URL, "id", "CigarNameNo. 2"),
+        ]
+    );
+    // The nodes stay.
+    assert_eq!(count(&client, "(:Fact)"), 2);
+    assert_eq!(count(&client, "(:CigarName)"), 2);
+    assert_eq!(count(&client, "()-[:nodeDeleted]->()"), 0);
+}
+
+/// Neither the edges of the other `Fact`s to a node of the input, nor the ones of a `Fact` that is
+/// not in the input are deleted.
+#[test]
+fn edges_of_other_nodes_are_not_deleted() {
+    const URLS: [&str; 3] = ["https://x.com/1", "https://x.com/2", "https://x.com/3"];
+    let client = client();
+    client
+        .write(&URLS.map(|url| fact_with(url, [strength("Medium"), name("No. 2")])))
+        .unwrap();
+
+    // "Medium" is in the input, as the value of the second `Fact`.
+    client
+        .write(&[
+            fact_with(URLS[0], [strength("Full"), name("No. 2")]),
+            fact_with(URLS[1], [strength("Medium"), name("No. 2")]),
+        ])
+        .unwrap();
+    let [full, medium] = ["CigarStrengthFull", "CigarStrengthMedium"];
+    let expected = [
+        edge(URLS[0], "id", "CigarNameNo. 2"),
+        edge(URLS[0], "experience", full),
+        edge(URLS[0], "had_experience", medium),
+        edge(URLS[1], "id", "CigarNameNo. 2"),
+        edge(URLS[1], "experience", medium),
+        edge(URLS[2], "id", "CigarNameNo. 2"),
+        edge(URLS[2], "experience", medium),
+    ];
+    assert_eq!(edges(&client), expected);
+    let changed = format!("Fact{}", URLS[0]);
+    assert_eq!(
+        deletions(&client),
+        [deletion(RUN, medium), deletion(RUN, &changed)]
+    );
+}
+
+#[test]
+fn edges_of_a_node_in_several_graphs_are_united() {
+    let client = client();
+    let input = [
+        fact_with(URL, [strength("Full")]),
+        fact_with(URL, [flavor("cocoa"), flavor("earth")]),
+    ];
+    client.write(&input).unwrap();
+    let before = dump(&client);
+    client.write(&input).unwrap();
+    assert_eq!(dump(&client), before);
+    assert_eq!(count(&client, "()-[:had_experience]->()"), 0);
+
+    client
+        .write(&[
+            fact_with(URL, [flavor("earth")]),
+            fact_with(URL, [strength("Full")]),
+        ])
+        .unwrap();
+    assert_eq!(
+        edges(&client),
+        [
+            edge(URL, "experience", "CigarStrengthFull"),
+            edge(URL, "had_experience", "Flavorcocoa"),
+            edge(URL, "experience", "Flavorearth"),
+        ]
+    );
+
+    // A call has the full state of its nodes: the next one does not add to it.
+    client.write(&input[..1]).unwrap();
+    assert_eq!(
+        edges(&client),
+        [
+            edge(URL, "experience", "CigarStrengthFull"),
+            edge(URL, "had_experience", "Flavorcocoa"),
+            edge(URL, "had_experience", "Flavorearth"),
+        ]
+    );
+}
+
+#[test]
+fn edges_of_a_review_are_deleted() {
+    let input = |brands: &[&str]| {
+        let mut graph = Graph::default();
+        let fact = graph.add_node(fact(URL));
+        let review = graph.add_node(node(NodeType::Review).0);
+        graph.add_edge(EdgeType::TextInfo, fact, review);
+        for brand in brands {
+            let brand = graph.add_node(Node::new(NodeType::CigarBrand).with("v", *brand));
+            graph.add_edge(EdgeType::Reviews, review, brand);
+        }
+        [graph]
+    };
+    let review = format!("Review{URL}");
+    let reviews = |edge_type: &str, brand: &str| [review.clone(), edge_type.into(), brand.into()];
+    let text_info = edge(URL, "textInfo", &review);
+
+    let client = client();
+    client.write(&input(&["Cohiba", "Partagas"])).unwrap();
+    client.write(&input(&["Partagas"])).unwrap();
+    assert_eq!(
+        edges(&client),
+        [
+            text_info.clone(),
+            reviews("had_reviews", "CigarBrandCohiba"),
+            reviews("reviews", "CigarBrandPartagas"),
+        ]
+    );
+    client.write(&input(&[])).unwrap();
+    assert_eq!(
+        edges(&client),
+        [
+            text_info,
+            reviews("had_reviews", "CigarBrandCohiba"),
+            reviews("had_reviews", "CigarBrandPartagas"),
+        ]
+    );
+    // One record per commit and node.
+    assert_eq!(
+        deletions(&client),
+        ["CigarBrandCohiba", "CigarBrandPartagas", &review].map(|v| deletion(RUN, v))
+    );
+}
+
+#[test]
+fn a_call_that_only_deletes_or_restores_edges_creates_its_commit() {
+    let all = [fact_with(URL, [name("1"), name("2"), name("3")])];
+    let client = client();
+    client.write(&all).unwrap();
+    let nodes = count(&client, "(n)");
+
+    let client = next_run(client, "run-2");
+    client.write(&[fact_with(URL, [name("1")])]).unwrap();
+    let records = "MATCH (c:Commit {idf: 'run-2'})-[r]->(n) RETURN type(r), n.idf ORDER BY n.idf";
+    let expected = [
+        "CigarName2".to_owned(),
+        "CigarName3".to_owned(),
+        format!("Fact{URL}"),
+    ]
+    .map(|idf| vec!["edgeDeleted".to_owned(), idf]);
+    assert_eq!(texts(&client, records), expected);
+    let identifiers = texts(
+        &client,
+        "MATCH ()-[r:edgeDeleted]->() RETURN DISTINCT r.identifier",
+    );
+    assert_eq!(identifiers.len(), 3);
+    assert_eq!(
+        count(&client, "()-[r:edgeDeleted]->() WHERE size(keys(r)) = 1"),
+        3
+    );
+
+    let client = next_run(client, "run-3");
+    client.write(&all).unwrap();
+    assert_eq!(count(&client, "(:Commit {idf: 'run-3'})"), 1);
+    assert_eq!(count(&client, "(:Commit {idf: 'run-3'})-[]->()"), 0);
+    assert_eq!(count(&client, "(n)"), nodes + 2);
+}
+
 #[test]
 fn created_nodes_are_linked_to_the_commit() {
     let ends =
@@ -670,12 +1083,16 @@ fn created_nodes_are_linked_to_the_commit() {
         ])]
     );
 
-    // The next run adds a node and an edge, and its own commit.
+    // The next run replaces a node, and adds its own commit.
     let client = next_run(client, "run-2");
     client
         .write(&[fact_with(URL, [name("1"), name("3")])])
         .unwrap();
-    let second = [link("run-2", "nodeCreated", "CigarName3")];
+    let second = [
+        link("run-2", "edgeDeleted", "CigarName2"),
+        link("run-2", "edgeDeleted", &fact),
+        link("run-2", "nodeCreated", "CigarName3"),
+    ];
     assert_eq!(texts(&client, ends), [&first[..], &second[..]].concat());
     assert_eq!(stored_commits(&client).len(), 2);
 }
@@ -689,11 +1106,10 @@ fn every_run_records_its_changes_against_a_commit_with_its_version() {
         client = next_run(client, run_id);
         git_sha.clone_into(&mut client.git_sha);
         let ends = [name("No. 2"), name(run_id), price(9.5, time)];
-        client.write(&[fact_with(URL, ends)]).unwrap();
+        client.write(&[fact_with(URL, ends.clone())]).unwrap();
         // another call of the run
-        client
-            .write(&[fact_with(URL, [name("No. 2"), name("No. 3")])])
-            .unwrap();
+        let ends = ends.into_iter().chain([name("No. 3")]);
+        client.write(&[fact_with(URL, ends)]).unwrap();
     }
 
     assert_eq!(
@@ -718,6 +1134,9 @@ fn every_run_records_its_changes_against_a_commit_with_its_version() {
             ["e19b6ce", "nodeCreated", "CigarNamerun-1"],
             ["e19b6ce", "nodeCreated", &fact],
             ["e19b6ce", "nodeCreated", &price],
+            ["450f8b3", "edgeDeleted", "CigarNameNo. 3"],
+            ["450f8b3", "edgeDeleted", "CigarNamerun-1"],
+            ["450f8b3", "edgeDeleted", &fact],
             ["450f8b3", "nodeCreated", "CigarNamerun-2"],
             ["450f8b3", "nodeUpdated", &price],
         ]
@@ -779,7 +1198,9 @@ fn new_edges_between_stored_nodes_create_the_commit_only() {
     let nodes = count(&client, "(n)");
 
     let client = next_run(client, "run-2");
-    client.write(&[fact_with(URL, [name("2")])]).unwrap();
+    client
+        .write(&[fact_with(URL, [name("1"), name("2")])])
+        .unwrap();
     assert_eq!(
         texts(
             &client,
@@ -840,11 +1261,20 @@ fn repeated_write_changes_nothing() {
     }
 }
 
+/// The calls are split by the `Fact`s: each has the full state of its nodes.
 #[test]
 fn order_and_split_of_the_input_do_not_matter() {
-    let input = full_input();
+    let items = [URL, "https://x.com/2"].map(|url| {
+        let mut graphs = full_input();
+        for graph in &mut graphs {
+            graph.nodes[0] = fact(url);
+        }
+        graphs
+    });
+    let input = items.concat();
     let backwards: Vec<_> = input.iter().rev().map(reversed).collect();
-    let joined = [joined(&input)];
+    let joined_input = [joined(&input)];
+    let by_fact = items.each_ref().map(|graphs| [joined(graphs)]);
 
     let mut first = client();
     first.write(&input).unwrap();
@@ -852,9 +1282,9 @@ fn order_and_split_of_the_input_do_not_matter() {
     for run_id in [RUN, "run-2"] {
         first = next_run(first, run_id);
         first.write(&backwards).unwrap();
-        first.write(&joined).unwrap();
-        for graph in &backwards {
-            first.write(std::slice::from_ref(graph)).unwrap();
+        first.write(&joined_input).unwrap();
+        for graphs in by_fact.iter().rev() {
+            first.write(graphs).unwrap();
         }
         assert_eq!(dump(&first), before);
     }
@@ -862,8 +1292,8 @@ fn order_and_split_of_the_input_do_not_matter() {
     // They create the same data as well.
     for calls in [
         vec![&backwards[..]],
-        vec![&joined[..]],
-        backwards.chunks(1).collect(),
+        vec![&joined_input[..]],
+        by_fact.iter().rev().map(|v| &v[..]).collect(),
     ] {
         let other = client();
         for graphs in calls {
@@ -914,9 +1344,24 @@ fn repeated_queries_change_nothing() {
         .collect();
     for (&kind, edges) in &edges {
         store.create_edges(kind, edges).unwrap();
+        // there are no deleted ones
+        store.restore_edges(kind, edges).unwrap();
     }
     drop(store);
     assert_eq!(dump(&client), before);
+
+    // `delete_edges` skips the deleted ones, and records them once.
+    let deleted = input.edges.iter().map(|(&kind, edges)| {
+        let edges = edges.iter().map(|&(from, to)| (from.into(), to.into()));
+        (kind, edges.collect())
+    });
+    let deleted: StoredEdges = deleted.collect();
+    let delete = || client.store.lock().unwrap().delete_edges(RUN, &deleted);
+    delete().unwrap();
+    let after = dump(&client);
+    assert_ne!(after, before);
+    delete().unwrap();
+    assert_eq!(dump(&client), after);
 }
 
 #[test]
@@ -926,9 +1371,10 @@ fn empty_input_writes_nothing() {
     assert_eq!(dump(&client), Vec::<String>::new());
 }
 
-/// The graphs stored before a failure, and the ones that fail: they create nodes, update one, and
-/// connect the new and the stored ones.
-fn failing_input() -> (Vec<Graph>, Vec<Graph>) {
+/// A database with an active and a deleted edge of each `media` and `experience`, the graphs that
+/// are its current state, and the ones that fail in the next run: they create nodes, update one,
+/// and create, delete and restore edges.
+fn failing_input(client: Client) -> (Client, Vec<Graph>, Vec<Graph>) {
     let image = |id: u8, info: &str| {
         let url = format!("https://example.com/{id}");
         let node = Node::new(NodeType::Image).with("url", url);
@@ -938,24 +1384,24 @@ fn failing_input() -> (Vec<Graph>, Vec<Graph>) {
         EdgeType::Shape,
         Node::new(NodeType::RingGauge).with("v", 52),
     );
-    (
-        vec![fact_with(
-            URL,
-            [price(1.0, 1), image(1, "a"), image(2, "b")],
-        )],
-        vec![
-            fact_with("https://x.com/2", [name("No. 3")]),
-            fact_with(URL, [price(2.0, 1), image(2, "a"), gauge]),
-        ],
-    )
+    let stored = vec![fact_with(
+        URL,
+        [price(1.0, 1), image(1, "a"), image(2, "b")],
+    )];
+    client.write(&[fact_with(URL, [flavor("nuts")])]).unwrap();
+    client.write(&stored).unwrap();
+    let input = vec![
+        fact_with("https://x.com/2", [name("No. 3")]),
+        fact_with(URL, [price(2.0, 1), image(2, "a"), gauge, flavor("nuts")]),
+    ];
+    (next_run(client, "run-2"), stored, input)
 }
 
 #[test]
 fn failure_of_any_operation_leaves_the_graph_intact() {
-    let (stored, input) = failing_input();
-    let client = client();
-    client.write(&stored).unwrap();
-    let client = next_run(client, "run-2");
+    let (client, _, input) = failing_input(client());
+    // They would not pass the constraint below.
+    rows(&client, "MATCH ()-[r:edgeDeleted]->() DELETE r");
     let before = dump(&client);
 
     // Every constraint is violated by another operation of the same transaction.
@@ -966,6 +1412,18 @@ fn failure_of_any_operation_leaves_the_graph_intact() {
         ),
         ("(n:Price) REQUIRE n.shopName IS UNIQUE", "write the nodes"),
         ("(n:Image) REQUIRE n.info IS UNIQUE", "update the nodes"),
+        (
+            "()-[r:had_media]-() REQUIRE r.identifier IS :: INTEGER",
+            "delete the edges",
+        ),
+        (
+            "()-[r:edgeDeleted]-() REQUIRE r.identifier IS :: INTEGER",
+            "record the deleted edges",
+        ),
+        (
+            "()-[r:experience]-() REQUIRE r.identifier IS :: INTEGER",
+            "restore the edges",
+        ),
         (
             "()-[r:shape]-() REQUIRE r.identifier IS :: INTEGER",
             "write the edges",
@@ -990,12 +1448,13 @@ fn failure_of_any_operation_leaves_the_graph_intact() {
     client.write(&input).unwrap();
     assert_eq!(count(&client, "(:Price)"), 2);
     assert_eq!(count(&client, "()-[:nodeUpdated]->(:Image)"), 1);
+    assert_eq!(count(&client, "()-[:had_media]->()"), 1);
+    assert_eq!(count(&client, "()-[:experience]->()"), 1);
 }
 
 /// The panic leaves the transaction open and the lock poisoned.
 #[test]
 fn panic_at_any_point_leaves_the_graph_intact() {
-    let (stored, input) = failing_input();
     let left = Arc::new(AtomicUsize::new(usize::MAX));
     let calls = Arc::clone(&left);
     let clock = move || {
@@ -1004,12 +1463,12 @@ fn panic_at_any_point_leaves_the_graph_intact() {
         UNIX_EPOCH + NOW
     };
     let client = Client::open_with_clock(IN_MEMORY, RUN, GIT_SHA, Box::new(clock)).unwrap();
-    client.write(&stored).unwrap();
-    let client = next_run(client, "run-2");
+    let (client, stored, input) = failing_input(client);
     let before = dump(&client);
 
-    // The time is read for the `Commit`, 4 created nodes, 1 updated node and 3 created edges.
-    for calls in 0..9 {
+    // The time is read for the `Commit`, 4 created nodes, 1 updated node, 3 nodes that lose an
+    // edge and 3 created edges.
+    for calls in 0..12 {
         left.store(calls, Ordering::Relaxed);
         let result = catch_unwind(AssertUnwindSafe(|| client.write(&input)));
         assert!(result.is_err(), "{calls}: {result:?}");
@@ -1019,7 +1478,7 @@ fn panic_at_any_point_leaves_the_graph_intact() {
         client.write(&stored).unwrap();
         assert_eq!(dump(&client), before, "{calls}");
     }
-    left.store(9, Ordering::Relaxed);
+    left.store(12, Ordering::Relaxed);
     client.write(&input).unwrap();
     assert_eq!(count(&client, "(:Price)"), 2);
 }
@@ -1106,12 +1565,23 @@ fn queries_do_not_scan_the_store() {
     let client = client();
     client.write(&full_input()).unwrap();
     let nodes = NodeType::ALL.iter().flat_map(|label| {
-        [FIND_NODES, CREATE_NODES, UPDATE_NODES]
-            .map(|template| template.replace("{label}", label.as_str()))
+        [
+            FIND_NODES,
+            CREATE_NODES,
+            UPDATE_NODES,
+            FIND_EDGES,
+            RECORD_DELETED_EDGES,
+        ]
+        .map(|template| {
+            template
+                .replace("{label}", label.as_str())
+                .replace("{from}", label.as_str())
+        })
     });
     let edges = EDGES.iter().flat_map(|&(from, edge_type, ends)| {
         ends.iter().flat_map(move |&to| {
-            [FIND_EDGES, CREATE_EDGES].map(|template| edge_query(template, (from, edge_type, to)))
+            [CREATE_EDGES, DELETE_EDGES, RESTORE_EDGES]
+                .map(|template| edge_query(template, (from, edge_type, to)))
         })
     });
     for query in nodes.chain(edges).chain([MERGE_COMMIT.to_owned()]) {

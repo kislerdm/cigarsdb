@@ -1,1 +1,1 @@
-`repoGraph` client has no `readOnly` argument. Deletion is out of scope for now.
+`repoGraph` client has no `readOnly` argument, and no method to delete: `Write` marks edges as deleted, nodes stay.

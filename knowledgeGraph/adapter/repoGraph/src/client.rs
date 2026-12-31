@@ -14,7 +14,7 @@ use uuid::{ContextV7, Timestamp, Uuid};
 
 use crate::error::{OpenError, WriteError};
 use crate::graph::{Graph, Value};
-use crate::model::{COMMIT, EdgeType, IDF, NodeType};
+use crate::model::{COMMIT, DELETED_EDGE_PREFIX, EDGES, EdgeType, IDF, NodeType};
 use crate::validate::{ValidGraph, ValidNode, check};
 
 /// The path of a database that is kept in memory only, and is lost with the client.
@@ -26,6 +26,12 @@ pub trait GraphRepository: Send + Sync {
     ///
     /// The nodes are merged by their type and `idf`: a new one is created, and a stored one gets
     /// the properties of the input. A property that the input does not have is removed.
+    ///
+    /// The input has the full current state of its nodes: a stored edge that starts at one of them,
+    /// and that no graph of the call has, is marked as deleted, and is restored when it returns.
+    /// Hence all edges of a node have to be in the same call: a second call with other edges of
+    /// the node deletes the ones of the first call. The nodes that are not in the input keep their
+    /// edges, and nodes are never deleted.
     ///
     /// Repeating the call with the same input changes nothing.
     ///
@@ -60,7 +66,8 @@ impl Client {
     /// Opens the database, and creates it if it does not exist.
     ///
     /// `path` is the location of the `.rl` file, or `:memory:` to keep the data in memory only.
-    /// `run_id` identifies the execution: its `Commit` records the created and updated nodes.
+    /// `run_id` identifies the execution: its `Commit` records the created and updated nodes, and
+    /// the deleted edges.
     /// `git_sha` is the version of the app, stored in the `Commit`.
     ///
     /// # Errors
@@ -120,6 +127,9 @@ type EdgeKind = (NodeType, EdgeType, NodeType);
 /// `idf` of the start and end nodes.
 type Ends<'a> = (&'a str, &'a str);
 
+/// The stored edges, by the `idf` of their start and end nodes.
+type StoredEdges = BTreeMap<EdgeKind, BTreeSet<(String, String)>>;
+
 /// The distinct nodes and edges of all graphs. The nodes with the same type and `idf` are equal.
 ///
 /// The sets are ordered, so that the same input is always written in the same order.
@@ -155,12 +165,18 @@ impl<'a> Input<'a> {
 struct Changes<'a> {
     created: BTreeMap<NodeType, Vec<&'a ValidNode<'a>>>,
     updated: BTreeMap<NodeType, Vec<&'a ValidNode<'a>>>,
-    edges: BTreeMap<EdgeKind, Vec<Ends<'a>>>,
+    created_edges: BTreeMap<EdgeKind, Vec<Ends<'a>>>,
+    deleted_edges: StoredEdges,
+    restored_edges: BTreeMap<EdgeKind, Vec<Ends<'a>>>,
 }
 
 impl Changes<'_> {
     fn is_empty(&self) -> bool {
-        self.created.is_empty() && self.updated.is_empty() && self.edges.is_empty()
+        self.created.is_empty()
+            && self.updated.is_empty()
+            && self.created_edges.is_empty()
+            && self.deleted_edges.is_empty()
+            && self.restored_edges.is_empty()
     }
 }
 
@@ -259,8 +275,12 @@ impl Store {
         for (&label, nodes) in &changes.updated {
             self.update_nodes(run_id, label, nodes)?;
         }
-        // The edges are not recorded against the commit: `edgeCreated` exists in the vault only.
-        for (&kind, edges) in &changes.edges {
+        self.delete_edges(run_id, &changes.deleted_edges)?;
+        // These edges are not recorded against the commit: `edgeCreated` exists in the vault only.
+        for (&kind, edges) in &changes.restored_edges {
+            self.restore_edges(kind, edges)?;
+        }
+        for (&kind, edges) in &changes.created_edges {
             self.create_edges(kind, edges)?;
         }
         Ok(())
@@ -280,14 +300,25 @@ impl Store {
                 target.entry(label).or_default().push(node);
             }
         }
+        let (mut active, deleted) = self.find_edges(input)?;
         for (&kind, edges) in &input.edges {
-            let stored = self.find_edges(kind, edges)?;
             for &(from, to) in edges {
-                if !stored.contains(&(from.to_owned(), to.to_owned())) {
-                    changes.edges.entry(kind).or_default().push((from, to));
+                let ends = (from.to_owned(), to.to_owned());
+                // What is left in `active` is not in the input.
+                if active.get_mut(&kind).is_some_and(|v| v.remove(&ends)) {
+                    continue;
                 }
+                let is_deleted = deleted.get(&kind).is_some_and(|v| v.contains(&ends));
+                let target = if is_deleted {
+                    &mut changes.restored_edges
+                } else {
+                    &mut changes.created_edges
+                };
+                target.entry(kind).or_default().push((from, to));
             }
         }
+        active.retain(|_, edges| !edges.is_empty());
+        changes.deleted_edges = active;
         Ok(changes)
     }
 
@@ -311,29 +342,44 @@ impl Store {
             .collect())
     }
 
-    /// The stored edges of the kind, out of the given ones.
-    fn find_edges(
-        &mut self,
-        kind: EdgeKind,
-        edges: &BTreeSet<Ends<'_>>,
-    ) -> Result<BTreeSet<(String, String)>, WriteError> {
-        let rows = edges
-            .iter()
-            .map(|&(from, to)| map([("from", text(from)), ("to", text(to))]));
-        let rows = self.run(
-            "read the stored edges",
-            &edge_query(FIND_EDGES, kind),
-            [("rows", list(rows))],
-        )?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|row| match row.as_slice() {
-                [DbValue::String(from), DbValue::String(to)] => {
-                    Some((from.to_string(), to.to_string()))
+    /// The stored edges that start at the nodes of the input: the active, and the deleted ones.
+    fn find_edges(&mut self, input: &Input<'_>) -> Result<(StoredEdges, StoredEdges), WriteError> {
+        let (mut active, mut deleted) = (StoredEdges::new(), StoredEdges::new());
+        for (&label, nodes) in &input.nodes {
+            // The other nodes are only the ends of edges.
+            if !EDGES.iter().any(|&(from, ..)| from == label) {
+                continue;
+            }
+            let rows = self.run(
+                "read the stored edges",
+                &FIND_EDGES.replace("{from}", label.as_str()),
+                [("idfs", list(nodes.keys().map(|idf| text(idf))))],
+            )?;
+            for row in rows {
+                let [
+                    DbValue::String(from),
+                    DbValue::String(edge_type),
+                    DbValue::String(end),
+                    DbValue::String(to),
+                ] = row.as_slice()
+                else {
+                    continue;
+                };
+                let (edges, edge_type) = match edge_type.strip_prefix(DELETED_EDGE_PREFIX) {
+                    Some(edge_type) => (&mut deleted, edge_type),
+                    None => (&mut active, &**edge_type),
+                };
+                // An edge that the data model does not define is not managed here.
+                if let (Ok(edge_type), Ok(end)) = (edge_type.parse(), end.parse()) {
+                    let ends = (from.to_string(), to.to_string());
+                    edges
+                        .entry((label, edge_type, end))
+                        .or_default()
+                        .insert(ends);
                 }
-                _ => None,
-            })
-            .collect())
+            }
+        }
+        Ok((active, deleted))
     }
 
     fn merge_commit(&mut self, run_id: &str, git_sha: &str) -> Result<(), WriteError> {
@@ -407,6 +453,45 @@ impl Store {
         Ok(())
     }
 
+    /// Marks the edges as deleted, and records it against the commit.
+    fn delete_edges(&mut self, run_id: &str, edges: &StoredEdges) -> Result<(), WriteError> {
+        let mut ends: BTreeMap<NodeType, BTreeSet<&str>> = BTreeMap::new();
+        for (&kind, edges) in edges {
+            let (from_type, _, to_type) = kind;
+            for (from, to) in edges {
+                ends.entry(from_type).or_default().insert(from);
+                ends.entry(to_type).or_default().insert(to);
+            }
+            let rows = edges.iter().map(|(from, to)| ends_row((from, to)));
+            self.run(
+                "delete the edges",
+                &edge_query(DELETE_EDGES, kind),
+                [("rows", list(rows))],
+            )?;
+        }
+        for (label, idfs) in ends {
+            let rows = idfs
+                .into_iter()
+                .map(|idf| map([(IDF, text(idf)), ("identifier", self.clock.identifier())]));
+            let rows = list(rows);
+            self.run(
+                "record the deleted edges",
+                &RECORD_DELETED_EDGES.replace("{label}", label.as_str()),
+                [("runID", text(run_id)), ("rows", rows)],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn restore_edges(&mut self, kind: EdgeKind, edges: &[Ends<'_>]) -> Result<(), WriteError> {
+        self.run(
+            "restore the edges",
+            &edge_query(RESTORE_EDGES, kind),
+            [("rows", list(edges.iter().copied().map(ends_row)))],
+        )?;
+        Ok(())
+    }
+
     fn run<const N: usize>(
         &mut self,
         operation: &'static str,
@@ -421,16 +506,18 @@ impl Store {
     }
 }
 
-// The queries. `{label}`, `{from}`, `{type}` and `{to}` cannot be parameters: they are replaced
-// with the names from `NodeType` and `EdgeType` only. `row.properties` contain `idf`.
+// The queries. `{label}`, `{from}`, `{type}`, `{deleted}` and `{to}` cannot be parameters: they are
+// replaced with the names from `NodeType` and `EdgeType` only, `{deleted}` with the prefixed type.
+// `row.properties` contain `idf`.
 
 const FIND_NODES: &str = "UNWIND $idfs AS idf
     MATCH (n:{label} {idf: idf})
     RETURN n.idf, properties(n)";
 
-const FIND_EDGES: &str = "UNWIND $rows AS row
-    MATCH (a:{from} {idf: row.from})-[:{type}]->(b:{to} {idf: row.to})
-    RETURN row.from, row.to";
+/// All edges that start at the nodes. The system edges start at the commit only.
+const FIND_EDGES: &str = "UNWIND $idfs AS idf
+    MATCH (:{from} {idf: idf})-[r]->(b)
+    RETURN idf, type(r), labels(b)[0], b.idf";
 
 const MERGE_COMMIT: &str = "MERGE (c:Commit {idf: $runID})
     ON CREATE SET c.createdAt = $createdAt, c.gitSha = $gitSha";
@@ -462,11 +549,38 @@ const CREATE_EDGES: &str = "UNWIND $rows AS row
     MERGE (a)-[r:{type}]->(b)
     ON CREATE SET r.identifier = row.identifier";
 
+/// The type of an edge cannot be changed: the edge is replaced by one with the same properties.
+const DELETE_EDGES: &str = "UNWIND $rows AS row
+    MATCH (a:{from} {idf: row.from})-[old:{type}]->(b:{to} {idf: row.to})
+    CREATE (a)-[new:{deleted}]->(b)
+    SET new = properties(old)
+    DELETE old";
+
+const RESTORE_EDGES: &str = "UNWIND $rows AS row
+    MATCH (a:{from} {idf: row.from})-[old:{deleted}]->(b:{to} {idf: row.to})
+    CREATE (a)-[new:{type}]->(b)
+    SET new = properties(old)
+    DELETE old";
+
+/// One edge per commit and node, however many edges the node has lost in the run. Merged from the
+/// side of the node, as in [`CREATE_NODES`].
+const RECORD_DELETED_EDGES: &str = "UNWIND $rows AS row
+    MATCH (c:Commit {idf: $runID})
+    MATCH (n:{label} {idf: row.idf})
+    MERGE (n)<-[r:edgeDeleted]-(c)
+    ON CREATE SET r.identifier = row.identifier";
+
 fn edge_query(template: &str, (from, edge_type, to): EdgeKind) -> String {
     template
         .replace("{from}", from.as_str())
         .replace("{type}", edge_type.as_str())
+        .replace("{deleted}", &format!("{DELETED_EDGE_PREFIX}{edge_type}"))
         .replace("{to}", to.as_str())
+}
+
+/// The parameter `row` of the queries that rename an edge.
+fn ends_row((from, to): Ends<'_>) -> DbValue {
+    map([("from", text(from)), ("to", text(to))])
 }
 
 fn text(value: &str) -> DbValue {

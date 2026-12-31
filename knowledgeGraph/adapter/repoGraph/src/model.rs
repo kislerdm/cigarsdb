@@ -149,7 +149,8 @@ const SYSTEM_EDGES: [&str; 5] = [
     "edgeCreated",
     "edgeDeleted",
 ];
-const DELETED_EDGE_PREFIX: &str = "had_";
+/// Marks the type of an edge as deleted.
+pub(crate) const DELETED_EDGE_PREFIX: &str = "had_";
 
 pub(crate) fn is_system_node(node_type: &str) -> bool {
     node_type == COMMIT

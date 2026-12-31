@@ -27,16 +27,18 @@ The README "Data Model" section is the source of truth.
 - The merge knows nothing about particular node types. Only the properties and the `idf` keys depend on the type, and they are defined in `model.rs`.
 - Two nodes with the same type and `idf` but different properties in one input are invalid: reject them before the first query.
 - Every edge gets `identifier` (uuidV7) on creation: `MERGE (a)-[r:shape]->(b) ON CREATE SET r.identifier = $identifier`. The exception is `nodeUpdated`: one edge per update, so use `CREATE` after skipping the nodes whose properties are equal. `MERGE` would make the time of a call grow quadratically.
-- Deleting an edge means renaming its type to `had_<type>`; recreating it removes the prefix. Cypher cannot change a relationship type in place and APOC is forbidden, so do it natively in one transaction: create the new edge, copy all properties including `identifier`, delete the old edge.
+- `Write` has the full current state of its nodes. For every node of the input, of any type, the stored active edges that start at it and are missing in the input are deleted, and the deleted ones that are in the input again are restored. Edges are compared by type, start and end node, after uniting the graphs of the call. Edges that only end at a node of the input, and nodes that are not in the input stay untouched. Nodes are never deleted.
+- Deleting an edge means renaming its type to `had_<type>`; recreating it removes the prefix. An active and a deleted edge of the same type never exist together between the same two nodes. Cypher cannot change a relationship type in place and APOC is forbidden, so do it natively in one transaction: create the new edge, copy all properties including `identifier`, delete the old edge.
 
   ```cypher
-  MATCH (a)-[old:shape {identifier: $identifier}]->(b)
+  UNWIND $rows AS row
+  MATCH (a:Fact {idf: row.from})-[old:shape]->(b:Vitola {idf: row.to})
   CREATE (a)-[new:had_shape]->(b)
   SET new = properties(old)
   DELETE old
   ```
 
-- Every mutation is recorded against a `Commit {idf, createdAt, gitSha}` node, whose `idf` is the `runID`, with the system edges `nodeCreated`, `nodeDeleted`, `nodeUpdated`, `edgeCreated`, `edgeDeleted` as the README defines. Every update of a node of any type records `nodeUpdated` with all its properties from before the change, in every database, also if only `lastCheckedAt` of `Price` changed. `edgeCreated` is recorded in the vault only, never in the `.rl` file of an individual source: a run that only creates edges there still merges its `Commit`, and the edges are dated by their uuidV7 `identifier`. A mutation and its commit bookkeeping happen in the same transaction.
+- Every mutation is recorded against a `Commit {idf, createdAt, gitSha}` node, whose `idf` is the `runID`, with the system edges `nodeCreated`, `nodeDeleted`, `nodeUpdated`, `edgeCreated`, `edgeDeleted` as the README defines. Every update of a node of any type records `nodeUpdated` with all its properties from before the change, in every database, also if only `lastCheckedAt` of `Price` changed. `edgeCreated` is recorded in the vault only, never in the `.rl` file of an individual source: a run that only creates or restores edges there still merges its `Commit`, and the edges are dated by their uuidV7 `identifier`. `edgeDeleted` is recorded in every database, from the `Commit` to the start and the end node, merged to one per `Commit` and node, with its own `identifier`. A restored edge is recorded like a created one, i.e. in the vault only. A mutation and its commit bookkeeping happen in the same transaction.
 - Every write query is idempotent: running it again with the same parameters changes nothing and records no new `Commit` bookkeeping. This is what makes re-running an extractor and re-merging a source into the vault safe, so idempotency is guaranteed here, in the queries, and not by the callers.
 - Timestamps are Unix epoch `int64`. UUIDs are v7, generated in Rust and passed as parameters.
 

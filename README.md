@@ -98,7 +98,7 @@ _Concurrency and idempotency_:
 
 _Requirements_:
 
-- Reconciliation: the individual Data Source keeps the previous values of a cigar's attribute next to the new one, e.g., both the old and the new `CigarStrength`. The merger reconciles them per Data Source: it picks the last value across all `Fact`s from the single Data Source for the given cigar.
+- Reconciliation: the merger reads the active edges of the individual Data Source, i.e. the current values of the attributes. The previous ones, e.g., the old `CigarStrength`, are connected with the edges prefixed with `had_`. The merger reconciles the values per Data Source: it picks the last value across all `Fact`s from the single Data Source for the given cigar.
 
 #### Extractor
 
@@ -327,7 +327,14 @@ Requirements:
   - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`. The exact duplicates of a `Fact` count as one.
   - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type` and `idf`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The input is rejected if the caller provides `idf`.
-- `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates edges. `createdAt` and `gitSha` are set when the `Commit` is created. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. Every update is recorded with all previous properties of the node, also if only `lastCheckedAt` of `Price` changed. The created edges are not: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
+- `Write` takes the input as the full current state of its nodes. The logic is the same for every node type:
+  - the stored active edges that start at a node of the input, and are missing in the input, are deleted: their type `<type>` is changed to `had_<type>`.
+  - the deleted edges that are in the input again are restored: the prefix `had_` is removed.
+  - `identifier` and all other properties of the edge are preserved in both cases. The edges are compared by the type, the start node and the end node.
+  - the edges of the same node in several graphs of the array are united before the comparison.
+  - the edges that end at a node of the input, and start at a node that is not in the input, are left intact, as well as the nodes that are not in the input, and their edges. The nodes are never deleted.
+- The caller has to provide all edges of a node in a single `Write` call: a second call with other edges of the same node deletes the ones of the first call, also within the same run.
+- `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates, deletes or restores edges. `createdAt` and `gitSha` are set when the `Commit` is created. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. Every update is recorded with all previous properties of the node, also if only `lastCheckedAt` of `Price` changed. The deleted edges are recorded with `edgeDeleted` to their start and end nodes, one edge per `Commit` and node. The created and restored edges are not recorded: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
 - `Write` is idempotent: repeating the call with the same input changes nothing and adds no `Commit` records.
 - `Write` stores all graphs of the array in a single transaction: if it fails, the graph is left intact. The exception is a failure to write the file itself, e.g., on a full disk: the call may be stored as a whole, never partially.
 
@@ -353,6 +360,13 @@ Tests:
 - Verify that the existing node of every type gets the properties of the input, and that all previous properties are preserved in `nodeUpdated`, use the in-memory database.
 - Verify that the property missing in the input is removed from the existing node, and that its value is preserved in `nodeUpdated`, use the in-memory database.
 - Verify that the unchanged price updates `lastCheckedAt` of the existing `Price`, that the changed price creates a new `Price` next to the existing ones, and that the price returning to an earlier value updates the `Price` with that value, use the in-memory database.
+- Verify that only the current price is connected with `price`, and the previous ones with `had_price`, use the in-memory database.
+- Verify that an attribute that changes, and returns to the first value over three runs has a single active edge after every run, that the edges keep their `identifier`, and that every run records its deleted edges with `edgeDeleted`, use the in-memory database.
+- Verify that every edge defined in the data model is deleted if it is missing in the input, and restored if it returns, with all its properties, use the in-memory database.
+- Verify that one of several values, and the last edge of a node are deleted, use the in-memory database.
+- Verify that the edges of other nodes to a node of the input, and the edges of the nodes that are not in the input are left intact, use the in-memory database.
+- Verify that the edges of a node in several graphs of the array are united, use the in-memory database.
+- Verify that `Write` that only deletes, or only restores edges creates the `Commit` node, use the in-memory database.
 - Verify that the graph is left intact if a single `Graph` of the array is invalid, use the in-memory database.
 - Verify that `Read` returns the graphs stored by `Write` given various inputs, use the in-memory database.
 - Verify that every created and updated node is linked to the `Commit` node with `idf` equal to `runID` and the `gitSha` of its run, also after two runs with different `gitSha`, and that no `edgeCreated` is recorded, use the in-memory database.
@@ -580,7 +594,7 @@ Edges:
   - When a node is merged into the existing node with the same type and `idf`, the existing node gets the properties of the merged one, whatever its type:
     - the changed properties are updated, and the missing ones are removed.
     - all previous properties are preserved in the system edge `nodeUpdated`, one edge per update. Nothing is recorded if the properties are equal.
-  - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The latest `lastCheckedAt` marks the current price.
+  - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The `Fact` is connected to the current price with `price`, and to the previous ones with `had_price`: a query of the price history reads both. The latest `lastCheckedAt` marks the current price.
   - `url` of a `Fact` is unique per item: if a page describes several cigars, the extractor adds a `#fragment` to the `url`.
   - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review`, `Description` and `Price` is connected to exactly one `Fact`.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
@@ -595,7 +609,7 @@ Edges:
   - `nodeDeleted`: indicates that a knowledge graph's node was deleted.
   - `nodeUpdated`: indicates that a knowledge graph node's properties were modified. It keeps all the properties of the node before its mutation to allow rollback.
   - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge. It is recorded in the vault only, not in the databases of the individual Data Sources: their edges are dated by the uuidV7 in `identifier`.
-  - `edgeDeleted`: indicates that an edge between two knowledge graph's nodes was deleted. It connects the `Commit` node with the star and end nodes of the deleted edge.
+  - `edgeDeleted`: indicates that an edge between two knowledge graph's nodes was deleted. It connects the `Commit` node with the star and end nodes of the deleted edge, one edge per `Commit` and node. It is recorded in the databases of the individual Data Sources as well. The recreation of a deleted edge is recorded as its creation, i.e. not in the individual Data Sources.
 
 ### Users Feedback
 
