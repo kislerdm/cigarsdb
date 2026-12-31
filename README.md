@@ -233,7 +233,64 @@ Tests:
 
 ##### repoGraph
 
-TODO
+The component is defined in `../knowledgeGraph/adapter/repoGraph`.
+
+Requirements:
+- Requires the arguments:
+  - `path`: where to store the relate `.rl` file in the filesystem, required, type:string.
+  - `runID`: the ID of the execution, required, type:string. It matches the `runID` of the `logging` component.
+- Opens the database at `path`, and creates it if it does not exist.
+- Defines the `Client` with the methods:
+  - `Write`: takes the array of `Graph` object to store, and returns the error/exception only.
+  - `Read`: takes the argument `filter`, optional, type:`Filter`, and returns the array of `Graph` object, and the error/exception as the second output.
+- Defines the type `Graph` object with the attributes:
+  - `nodes`: array of `Node`, required.
+  - `edges`: array of `Edge`, required.
+- Defines the type `Node` with the attributes:
+  - `type`: node type, required, type:string, enum: the nodes defined in the [Data Model](#the-knowledge-graph), e.g., `CigarName`.
+  - `properties`: node properties defined in the [Data Model](#the-knowledge-graph), type:hashmap<string,any>.
+- Defines the type `Edge` with the attributes:
+  - `type`: edge type, required, type:string, enum: the edges defined in the [Data Model](#the-knowledge-graph), e.g., `manufacturing`.
+  - `from`: zero-based index of the start node in the `nodes` array of the same `Graph` object, required, type:int.
+  - `to`: zero-based index of the end node in the `nodes` array of the same `Graph`, required, type:int.
+- Defines the type `Filter`: TODO.
+- The callers never see the query text.
+- `Write` requires every `Graph` to contain both `nodes` and `edges`, neither can be empty.
+- `Write` enforces the [Data Model](#the-knowledge-graph): it validates the whole input before the graph is mutated, and returns the error that identifies the invalid node, or edge. The input is valid if:
+  - `type` of every node and edge corresponds to the enum. The system nodes and edges, e.g., `Commit`, `nodeCreated`, and the edges prefixed with `had_` are managed by the client and are rejected in the input.
+  - `properties` of every node contain all properties defined for its `type`, except the ones marked as optional, and no other properties.
+  - the value of every property corresponds to the type defined for that property, e.g., `mm` of `Length` is float64.
+  - `from` and `to` of every edge are within the range of the `nodes` array.
+  - the combination of the start node's type, the edge's type and the end node's type is defined in the data model, e.g., `Fact-[:shape]->Vitola`.
+- `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `idf`. The input is rejected if the caller provides `idf`.
+- `Write` records every mutation against the system node `Commit` with the property `idf` set to `runID`. The mutation and its `Commit` records are written in the same transaction.
+- `Write` is idempotent: repeating the call with the same input changes nothing and adds no `Commit` records.
+- `Write` stores all graphs of the array in a single transaction: if it fails, the graph is left intact.
+
+Tests:
+- Verify `repoGraph` init failure if required arguments not provided.
+- Verify `repoGraph` init failure if `path` cannot be accessed.
+- Verify that the database is created if `path` does not exist, and that the existing data are preserved if it does.
+- Verify `Write` success given the valid input, use the in-memory database:
+  - every node type with its properties defined in the data model.
+  - `Image` and `Video` with and without the optional property `info`.
+  - every combination of the start node, edge and end node defined in the data model.
+- Verify `Write` failure if `nodes`, or `edges` of a `Graph` is missing or empty.
+- Verify `Write` failure if the `type` of a node, or an edge does not correspond to the enum.
+- Verify `Write` failure if `from`, or `to` of an edge is out of range of the `nodes` array.
+- Verify `Write` failure if the input contains a system node, a system edge, or an edge prefixed with `had_`.
+- Verify `Write` failure if a required property of a node is missing, a property is not defined in the data model, or its value is of the wrong type.
+- Verify `Write` failure if the combination of the start node, edge and end node is not defined in the data model, e.g., `Vitola-[:shape]->Fact`.
+- Verify `Write` failure if `idf` is provided by the caller.
+- Verify `Write` failure if a `Description`, or `Review` is not connected to exactly one `Fact` in the same `Graph`.
+- Verify the `idf` value of every node type, use the in-memory database.
+- Verify that the nodes with the same `idf` are merged into one, and that the merged `Fact` keeps its original `uuid`, `createdAt` and `gitSha`, use the in-memory database.
+- Verify that the changed `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated, and that the previous properties are preserved in `nodeUpdated`, use the in-memory database.
+- Verify that the graph is left intact if a single `Graph` of the array is invalid, use the in-memory database.
+- Verify that `Read` returns the graphs stored by `Write` given various inputs, use the in-memory database.
+- Verify that every mutation is linked to the `Commit` node with `idf` equal to `runID`, use the in-memory database.
+- Verify that the repeated `Write` with the same input changes nothing, use the in-memory database.
+- Verify unhappy path of `Write` and `Read` returning the non-empty error, and the failed `Write` leaving the graph intact, use the in-memory database.
 
 #### repoRecommendations
 
@@ -317,7 +374,7 @@ Nodes:
   # image of a item
   Image:
     url: string, url
-    info: string
+    info: string, optional
   # country, e.g., where the cigar was manufactured, or where the tobacco grew
   Country:
     v: string
@@ -343,7 +400,7 @@ Nodes:
   # link to a video
   Video:
     url: string, url
-    info: string
+    info: string, optional
   # free text description of a cigar, or brand
   Description:
     v: string
@@ -440,11 +497,28 @@ Edges:
   - Review-[:reviews]->BeverageBrand
 ```
 
+- Every node has the required attribute `idf` that uniquely identifies the node. The nodes with the same `idf` are merged into one.
+  - `idf` is the concatenation of the node's type and its key values in the order listed below, without a separator, e.g., `CigarBlendMasterEladio Díaz`, or `RingGauge50`. The values are used as is, the numbers are converted to strings.
+  - The key values are:
+    - `Fact`: `url`.
+    - `Image`, `Video`: `url`.
+    - `Description`, `Review`: `url` of the `Fact` that the node is connected to.
+    - `Price`: `shopName`, `v`, `originalCurrency`, `unit`, `createdAt`.
+    - `Length`: `mm`.
+    - `RingGauge`: `v`.
+    - `CigarBoxpressed`, `CigarShortfiller`, `Discontinued`, `Flavored`: none, `idf` is the node's type.
+    - all other nodes: `v`.
+  - `idf` of the system node `Commit` is the run ID.
+  - When a node is merged into the existing node with the same `idf`:
+    - `Fact` keeps its original `uuid`, `createdAt` and `gitSha`.
+    - `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated if they changed. The previous properties are preserved in the system edge `nodeUpdated`.
+  - `url` of a `Fact` is unique per item: if a page describes several cigars, the extractor adds a `#fragment` to the `url`.
+  - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review` and `Description` is connected to exactly one `Fact`.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
 - The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.
 - The graph contains the system node `Commit` with the properties:
-  - `v`: string, provided by the system that mutates the database state, and corresponds to a run ID, e.g., data extraction run, or data aggregation run ID.
+  - `idf`: string, provided by the system that mutates the database state, and corresponds to a run ID, e.g., data extraction run, or data aggregation run ID.
   - `createdAt`: int64, creation timestamp as Unix epoch.
 - The graph contains the following system edges that connect the system node `Commit` with the knowledge graph nodes:
   - `nodeCreated`: indicates that a knowledge graph's node was created.
