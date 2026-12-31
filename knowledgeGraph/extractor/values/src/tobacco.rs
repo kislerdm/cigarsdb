@@ -1,19 +1,20 @@
 //! The description of a tobacco, and the countries that it names.
 
-use crate::key;
+use crate::{is_placeholder, key};
 
-/// The values of the data model that the description of a tobacco gives.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The values of the data model that the description of a tobacco gives. The default holds none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tobacco<'a> {
-    /// `v` of the `CigarTobaccoLeafType`: the whole text, unless it names countries only.
+    /// `v` of the `CigarTobaccoLeafType`: the whole text, unless it names countries only, or is a
+    /// placeholder.
     pub leaf_type: Option<&'a str>,
     /// `v` of each `Country`, spelled as in the text, in its order. A country that the text names
     /// twice is listed twice.
     pub countries: Vec<&'a str>,
 }
 
-/// Reads the description of a tobacco, e.g. of a wrapper. The caller leaves out a placeholder
-/// first, see [`is_placeholder`](crate::is_placeholder).
+/// Reads the description of a tobacco, e.g. of a wrapper. A placeholder gives nothing, see
+/// [`is_placeholder`].
 ///
 /// A text of nothing but countries, by name or adjective, separated by spaces, punctuation or
 /// "and", gives the countries only, e.g. "Brazilian Dominican". Any other text is one leaf type,
@@ -22,6 +23,9 @@ pub struct Tobacco<'a> {
 /// country.
 #[must_use]
 pub fn tobacco(text: &str) -> Tobacco<'_> {
+    if is_placeholder(text) {
+        return Tobacco::default();
+    }
     match countries(text) {
         Some(countries) => Tobacco {
             leaf_type: None,
@@ -198,6 +202,7 @@ mod tests {
         for (text, expected) in [
             ("Ecuador\u{a0}Habano", vec!["Ecuador"]),
             ("DOMINICAN REPUBLIC PILOTO", vec!["DOMINICAN REPUBLIC"]),
+            ("Costa\u{a0}Rica Corojo", vec!["Costa\u{a0}Rica"]),
             ("Peru Ligero, peru Viso", vec!["Peru", "peru"]),
             (
                 "Peru, Cuba & Honduras Ligero",
@@ -223,6 +228,39 @@ mod tests {
                 countries: expected,
             };
             assert_eq!(tobacco(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_placeholder_gives_nothing() {
+        for text in ["", " ", "N/A", " Various ", "Manufacturer’s Secret"] {
+            assert_eq!(tobacco(text), Tobacco::default(), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_origin_of_a_seed_or_the_style_gives_no_country() {
+        for text in [
+            "Cuba Seed",
+            "Nicaragua / Cuba-SEED",
+            "Pennsylvania Seedleaf, Nicaragua",
+            "Honduras SANDWICH",
+            "Sandwich (Honduras)",
+        ] {
+            let expected = Tobacco {
+                leaf_type: Some(text),
+                countries: vec![],
+            };
+            assert_eq!(tobacco(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn reads_every_name_and_adjective_of_the_tables() {
+        for name in COUNTRIES.iter().chain(COUNTRY_ADJECTIVES) {
+            for text in [(*name).to_owned(), name.to_uppercase()] {
+                assert_eq!(countries(&text), Some(vec![&*text]), "{text}");
+            }
         }
     }
 

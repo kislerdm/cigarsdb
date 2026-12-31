@@ -39,6 +39,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recognises_every_placeholder_of_the_table() {
+        for text in PLACEHOLDERS {
+            assert!(is_placeholder(text), "{text}");
+            assert!(is_placeholder(&text.to_uppercase()), "{text}");
+        }
+    }
+
+    #[test]
     fn recognises_placeholders() {
         for text in [
             "N/A",

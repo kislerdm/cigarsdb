@@ -391,9 +391,10 @@ It takes texts and plain values, and depends on no app and no adapter. Texts are
 
 - `is_placeholder`: whether a text stands for a missing value, e.g. "N/A", or "Various".
 - `tobacco`: the `v` of the `CigarTobaccoLeafType` and of the `Country` nodes of the description of a tobacco:
+  - a placeholder gives neither;
   - a text of nothing but countries, by name or adjective, separated by spaces, punctuation or "and", gives the countries only;
   - any other text is one leaf type, and gives the countries that it names as whole words as well, adjectives excluded. A text with "seed" or "sandwich" gives no country.
-- `millimetres_per`, `millimetres`: the `mm` of `Length` from a unit, `in` (the constant `INCH`), `cm` or `mm`, and a decimal number. A length out of 50 to 300 mm is not read.
+- `millimetres_per`, `millimetres`: the `mm` of `Length` from a unit, i.e. inches, `cm` or `mm`, and a decimal number, rounded to 0.001 mm. A missing unit is not guessed: `INCH` is for a source known to use inches. A length out of 50 to 300 mm is not read.
 - `ring_gauge`: a positive integer written with digits.
 
 ### API

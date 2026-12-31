@@ -6,12 +6,12 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 /// Reads a positive integer written with digits only.
-fn positive<T: std::str::FromStr + Default + PartialOrd>(text: &str) -> Option<T> {
+fn positive(text: &str) -> Option<u32> {
     let text = text.trim();
     if !text.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    text.parse().ok().filter(|number| *number > T::default())
+    text.parse().ok().filter(|&number| number > 0)
 }
 
 /// Reads the number of cigars of a pack size, e.g. "Box of 20".
@@ -21,8 +21,8 @@ pub(crate) fn cigar_count(text: &str) -> Option<u32> {
     match words[..] {
         [count] | [count, "cigars" | "pack"] | ["box" | "pack", "of", count] => positive(count),
         [packs, "packs", "of", size, total, "total)"] => {
-            let total: u32 = positive(total.strip_prefix('(')?)?;
-            let product = positive::<u32>(packs)?.checked_mul(positive(size)?)?;
+            let total = positive(total.strip_prefix('(')?)?;
+            let product = positive(packs)?.checked_mul(positive(size)?)?;
             (product == total).then_some(total)
         }
         _ => None,
