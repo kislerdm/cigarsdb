@@ -127,6 +127,118 @@ C4Container
     Rel(api, transactionalDb, "Writes to / Reads from", "sync / Postgres driver")
 ```
 
+### App Components
+
+The design following the port-adapters architecture.
+
+#### Adapter
+
+The framework defined in `../knowledgeGraph/adapter`, with the following components:
+
+- `cli`: defines common interface to configure and execute the `extractor` process.
+- `http`: defines the HTTP client used by `extractor` processes to communicate to a data source.
+- `logging`: defines the logging functions.
+- `repoGraph`: defines the client to communicate to [relate db](https://relatedb.ai/).
+- `repoRecommendation`: defines the client to communicate to a postgres db to store users' requests.
+
+##### cli
+
+The component is defined in `../knowledgeGraph/adapter/cli`.
+
+Requirements:
+- Expects the arguments provided from command line:
+  - `kind`: component name, required, type:string, enum:extractor|api|merger.
+  - `name`: system name, required, type:string, enum:{{sourceName}}|api|merger.
+  - `httpBackoffMaxRetries`: max number of http retries, type:i8, optional, default: 10.
+  - `httpBackoffDelayMsInitial`: initial backoff delay in ms for the http retry, optional, type:i16, default: 100.
+  - `httpBackoffDelayMsMax`: backoff delay max in ms for the http retry, optional, type:i16, ignore if not provided.
+  - `httpBackoffDelayAlgorithm`: backoff delay algorithm, optional, type:string, enum:constant,linear,exp .
+  - `configPath`: path to the config json-encoded file, optional, type:string.
+  - `config`: config as json-encoded string, optional, type:string.
+- Arguments precedence order:
+  1. `config`;
+  2. `configPath`;
+  3. stdin arguments.
+- Outputs the `Config` with arguments set using the arguments. This object is used by the component that uses the `cli` adapter.
+
+Tests:
+- Verify the output `Config` attributes given various combinations of the inputs.
+- Verify early failure if the config file `configPath` does not exist.
+- Verify early failure if the config file `configPath` cannot be accessed.
+- Verify early failure if the config file `configPath` cannot be deserialized from json.
+- Verify early failure if the `config` cannot be deserialized from json.
+
+##### http
+
+The component is defined in `../knowledgeGraph/adapter/http`.
+
+Requirements:
+- Expects the arguments:
+  - `httpBackoffMaxRetries`: max number of http retries, type:i8, optional, default: 10.
+  - `httpBackoffDelayMsInitial`: initial backoff delay in ms for the http retry, optional, type:i16, default: 100.
+  - `httpBackoffDelayMsMax`: backoff delay max in ms for the http retry, optional, type:i16, ignore if not provided.
+  - `httpBackoffDelayAlgorithm`: backoff delay algorithm, optional, type:string, enum:constant,linear,exp.
+- Allows stubbing of the lower-level http transport for mocks and tests.
+- Defines the `Client` with the method `Do` that takes the `request` object and returns the `response` and error/exception.
+  - The `request` object is defined by the http method, request body as the stream and headers as hashmap.
+  - The `response` object contains the response status code, headers and body as the stream.
+- Backoff delays using the response header `Retry-After` if it's present, otherwise, uses on the configuration set by the component that relies on the `http` adapter.
+- Data-race safety: concurrent `Do` calls do not interfere with the backoff nor with response.
+- Relies on prod-recommended http transport's configurations, i.e., the tcp timings.
+
+Tests:
+- Verify data-race safety for several calls, use stub of the underlying http transport.
+- Verify retry mechanism, use stub of the underlying http transport:
+  - Backoff config is ignored if the response's headers include `Retry-After`.
+  - Backoff config is respected in the absence of the `Retry-After` header.
+- Verify correct propagation of the request attributes, use stub of the underlying http transport.
+- Verify correct propagation of the response attributes, use stub of the underlying http transport.
+- Verify unhappy path returning the non-empty error, use stub of the underlying http transport.
+
+##### logging
+
+The component is defined in `../knowledgeGraph/adapter/logging`.
+
+Requirements:
+- Requires the arguments:
+  - `kind`: component name, required, type:string, enum:extractor|api|merger.
+  - `name`: system name, required, type:string, enum:{{sourceName}}|api|merger.
+  - `runID`: the ID of the execution, required, type:string
+  - `level`: which messages to report, optional, type:string, enum:INFO|DEBUG|ERROR, default:INFO.
+    - `INFO`: log all messages;
+    - `DEBUG`: log `DEBUG` and `ERROR` only.
+    - `ERROR: log `ERROR` only.
+  - `logPath`: where to store the logs in the filesystem, type:string, optional
+- Implements the methods:
+  - `INFO`: to report the info message.
+  - `DEBUG`: to report the info message.
+  - `ERROR`: to report the error message.
+- Each method has the following arguments:
+  - `msg`: log message, required, type:string.
+  - `attrs`: hash-map of the attributes, optional, type:hashmap<string,any>.
+- Logs to stdout and stderr by default.
+- Logs to the file on disk if `logPath` is specified.
+- Logs the message as jsonl-encoded data with the attributes:
+  - `kind`
+  - `name`
+  - `runID`
+  - `level`
+  - `msg`
+  - `attrs` if it's provided by the caller.
+
+Tests:
+- Verify the log message given various inputs of each method.
+- Verify `logging` init failure if required arguments not provided.
+- Verify `logging` init failure if `level` does not correspond to the enum.
+
+##### repoGraph
+
+TODO
+
+#### repoRecommendations
+
+TODO
+
 ### API
 
 A single server handles all clients. The requests are routed by the path prefix:
@@ -358,6 +470,7 @@ The data sources are listed in the file [sources.yaml](sources.yaml).
 │   ├── adapter               <- shared crates that define source and destination adapters
 │   │   ├── cli               <- common interface to run the extractors
 │   │   ├── http              <- http client
+│   │   ├── logging           <- logs sink client
 │   │   ├── repoGraph         <- client to the graph database
 │   │   └── repoRecommendation <- client to the database with the users requests and feedback
 │   ├── api                   <- interface access to the data graph: webUI, JSON API and MCP
