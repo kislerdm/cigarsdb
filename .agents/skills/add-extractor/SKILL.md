@@ -46,8 +46,9 @@ knowledgeGraph/extractor/<source>/
 - Follow the README data model exactly. Each scraped page produces one `Fact` (`uuid` v7, `url`, `createdAt`, `gitSha`) linked to value nodes by the listed edge types.
 - **Always preserve the original values.** Write texts exactly as the source has them: no synonyms, no change of case, nothing cut off or rephrased. Only these conversions are allowed:
   - a text that holds a number becomes the number, e.g. ring gauge `"50"` → `50`;
-  - a text that lists several flavours, or nothing but several countries of tobacco origin, is split into one node per item;
-  - a tobacco text that holds more than countries, e.g. `"Ecuador Habano"`, stays whole and unchanged as one `CigarTobaccoLeafType`, and each country named in it, here `"Ecuador"`, also gives a `Country`. Only names count, as whole words, not adjectives such as "Nicaraguan". A text that names the origin of the seed or the style ("... seed", "... sandwich") gives no `Country`;
+  - a text that lists several flavours is split into one node per item;
+  - a tobacco text of nothing but countries, separated by spaces, punctuation or "and", is split into one `Country` per item, e.g. `"Ecuador Cameroon"` → `"Ecuador"` and `"Cameroon"`. Adjectives count, and stay as spelled: `"Nicaraguan"`;
+  - a tobacco text that holds anything else, e.g. `"Ecuador Habano"`, stays whole and unchanged as one `CigarTobaccoLeafType`, and each country named in it, here `"Ecuador"`, also gives a `Country`. Here only names count, as whole words, not adjectives: `"Habano (Nicaraguan)"` gives no `Country`. Neither does a text with "seed" or "sandwich": it names the origin of the seed, or the style;
   - a length is converted to millimetres, because the data model has only `mm`.
 - Prices are not converted either: `v` and `originalCurrency` as in the source, and `unit` is the number of cigars that the price buys.
 - Code for these conversions that several extractors need belongs in an adapter crate, not in the extractor.

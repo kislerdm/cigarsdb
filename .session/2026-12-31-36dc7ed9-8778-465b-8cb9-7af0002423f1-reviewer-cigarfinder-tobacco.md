@@ -1,0 +1,13 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-opus
+- level: xhigh
+- summary:
+  - task `extractor`, reviewed b0ec1b932: the rule for tobacco texts is implemented as decided, no redo.
+  - fixed: countries with other separators, e.g. "Nicaragua + Honduras", "Nicaragua (Honduras)", or "Nicaragua.", also gave a leaf type. Any punctuation separates now.
+  - fixed: the search for names took cubic time, 19 s for a text of 5 kB in a debug build. `values::leading_name` is now the only matcher, for `countries` and `named_countries`.
+  - fixed: no test failed if a country was read from the end of a longer word, e.g. "us" of "Maximus".
+  - fixed: the skill did not say that adjectives count in a text of countries only; the changelog did not name the exceptions.
+  - open: spellings that `COUNTRIES` lacks give no `Country`: "Dominican Rep" without the dot, "U.S.A", "México", "Bolivia"; the adjective "American" too.
+  - open: "us" as a pronoun, and "New Mexico", give a `Country` next to other text.
+  - next worker: test a text rule with punctuation and with words that contain a listed name, and add new spellings to `COUNTRIES` in lower case.

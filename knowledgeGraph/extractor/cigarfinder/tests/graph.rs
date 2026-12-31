@@ -470,7 +470,11 @@ fn keeps_every_other_tobacco_as_one_leaf_type() {
             "{value}"
         );
     }
-    for value in ["Ecuador Cameroon", "Ecuador / Cameroon"] {
+    for value in [
+        "Ecuador Cameroon",
+        "Ecuador / Cameroon",
+        "Ecuador (Cameroon).",
+    ] {
         assert_eq!(
             filler(value),
             ["Country v=Cameroon", "Country v=Ecuador"],

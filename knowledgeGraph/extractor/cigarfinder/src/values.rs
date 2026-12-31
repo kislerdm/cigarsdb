@@ -37,7 +37,8 @@ const PLACEHOLDERS: &[&str] = &[
     "various",
 ];
 
-/// The names of the countries that grow tobacco, or make cigars, in all their spellings.
+/// The names of the countries that grow tobacco, or make cigars, in all their spellings, in lower
+/// case.
 const COUNTRIES: &[&str] = &[
     "argentina",
     "brasil",
@@ -68,7 +69,7 @@ const COUNTRIES: &[&str] = &[
     "venezuela",
 ];
 
-/// The adjectives of the countries.
+/// The adjectives of the countries, in lower case.
 const COUNTRY_ADJECTIVES: &[&str] = &[
     "argentine",
     "brazilian",
@@ -109,35 +110,48 @@ pub(crate) fn is_placeholder(text: &str) -> bool {
 }
 
 /// Splits the description of a tobacco that names countries only, by name or adjective, e.g.
-/// "Brazilian Dominican", or "Honduras / Nicaragua". The countries are spelled as in the text.
+/// "Brazilian Dominican", or "Honduras / Nicaragua". The countries are spelled as in the text, and
+/// separated by spaces, punctuation, or "and".
 pub(crate) fn countries(text: &str) -> Option<Vec<&str>> {
     let mut countries = Vec::new();
-    for part in text.split(['/', ',', ';', '&', '-']) {
-        let mut rest = part.trim();
-        while !rest.is_empty() {
-            let name = leading_name(rest)?;
-            rest = rest[name.len()..].trim_start();
-            if !name.eq_ignore_ascii_case("and") {
-                countries.push(name);
-            }
-        }
+    let mut rest = text;
+    while let Some(start) = rest.find(char::is_alphanumeric) {
+        rest = &rest[start..];
+        let name = if let Some(and) = leading_name(rest, &["and"]) {
+            and
+        } else {
+            let country =
+                leading_name(rest, COUNTRIES).or_else(|| leading_name(rest, COUNTRY_ADJECTIVES))?;
+            countries.push(country);
+            country
+        };
+        rest = &rest[name.len()..];
     }
     (!countries.is_empty()).then_some(countries)
 }
 
-/// The longest country, or "and", that the text starts with.
-fn leading_name(text: &str) -> Option<&str> {
-    text.char_indices()
-        .filter(|(_, c)| c.is_whitespace())
-        .map(|(at, _)| at)
-        .chain([text.len()])
-        .rev()
-        .map(|end| text[..end].trim_end())
-        .find(|name| {
-            let key = key(name);
-            let key = key.as_str();
-            key == "and" || COUNTRIES.contains(&key) || COUNTRY_ADJECTIVES.contains(&key)
-        })
+/// The longest of the names that the text starts with, spelled as in the text.
+fn leading_name<'a>(text: &'a str, names: &[&str]) -> Option<&'a str> {
+    let ends = names.iter().filter_map(|name| name_end(text, name));
+    ends.max().map(|end| &text[..end])
+}
+
+/// The end of the name that the text starts with, as whole words in any case and spacing.
+fn name_end(text: &str, name: &str) -> Option<usize> {
+    let mut rest = text;
+    for (index, word) in name.split(' ').enumerate() {
+        if index > 0 {
+            rest = rest
+                .strip_prefix(char::is_whitespace)
+                .map(str::trim_start)?;
+        }
+        let (start, end) = rest.split_at_checked(word.len())?;
+        if !start.eq_ignore_ascii_case(word) {
+            return None;
+        }
+        rest = end;
+    }
+    (!rest.starts_with(char::is_alphanumeric)).then_some(text.len() - rest.len())
 }
 
 /// The countries that the text names as whole words, e.g. "Ecuador" of "Ecuador Habano", spelled
@@ -153,20 +167,8 @@ pub(crate) fn named_countries(text: &str) -> Vec<&str> {
     }
     text.char_indices()
         .filter(|&(at, c)| c.is_alphanumeric() && !text[..at].ends_with(char::is_alphanumeric))
-        .filter_map(|(at, _)| leading_country(&text[at..]))
+        .filter_map(|(at, _)| leading_name(&text[at..], COUNTRIES))
         .collect()
-}
-
-/// The longest name of a country that the text starts with, followed by the end of a word.
-fn leading_country(text: &str) -> Option<&str> {
-    text.char_indices()
-        .rev()
-        .map(|(at, c)| at + c.len_utf8())
-        .filter(|&end| !text[end..].starts_with(char::is_alphanumeric))
-        .map(|end| &text[..end])
-        .find(|name| {
-            !name.ends_with(char::is_whitespace) && COUNTRIES.contains(&key(name).as_str())
-        })
 }
 
 /// The number of millimetres in the unit of a length.
@@ -270,11 +272,42 @@ mod tests {
             ("Peru and Cameroon", vec!["Peru", "Cameroon"]),
             ("Ecuador Cameroon", vec!["Ecuador", "Cameroon"]),
             ("/ Peru,, Peru ", vec!["Peru", "Peru"]),
+            ("Nicaragua (Honduran)", vec!["Nicaragua", "Honduran"]),
+            ("Peru + Cuba | U.S.", vec!["Peru", "Cuba", "U.S."]),
+            ("Dominican Rep. – Cuba.", vec!["Dominican Rep.", "Cuba"]),
         ] {
             assert_eq!(countries(text), Some(expected), "{text}");
         }
-        for text in ["Costa", "Republic", "Perú", "Peru Ligero", "and", "/"] {
+        for text in [
+            "Costa",
+            "Republic",
+            "Perú",
+            "Peru Ligero",
+            "Peru or Cuba",
+            "Peru 2000",
+            "PeruCuba",
+            "and",
+            "/",
+        ] {
             assert_eq!(countries(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn names_countries_as_whole_words() {
+        for (text, expected) in [
+            ("Ecuador\u{a0}Habano", vec!["Ecuador"]),
+            ("DOMINICAN REPUBLIC PILOTO", vec!["DOMINICAN REPUBLIC"]),
+            ("Peru Ligero, peru Viso", vec!["Peru", "peru"]),
+            (
+                "Peru, Cuba & Honduras Ligero",
+                vec!["Peru", "Cuba", "Honduras"],
+            ),
+            ("Maximus Ligero", vec![]),
+            ("PreCuba Cuban Cuba98 Leaf", vec![]),
+            ("Dominican Piloto", vec![]),
+        ] {
+            assert_eq!(named_countries(text), expected, "{text}");
         }
     }
 }

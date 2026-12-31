@@ -16,7 +16,7 @@
 - Added the conversion of a cigar of the cigarfinder.com API to a graph of the data model to the extractor `cigarfinder`; values that cannot be read with certainty are reported, and the seller's link is not read anymore.
 - Added the `Client` to the adapter `repoGraph`: it opens, or creates the `.rl` database, and merges the graphs with `write` in a single transaction, recorded against the `Commit` of the run.
 - Added the rule that the extractors preserve the original values to the skill `add-extractor`, and applied it to the extractor `cigarfinder`: texts are written exactly as sent, only numbers are converted, and flavours and countries of tobacco origin are split.
-- Added a `Country` for every country named in a tobacco text, e.g. "Ecuador Habano", next to the leaf type of the whole text, to the extractor `cigarfinder`.
+- Added a `Country` for every country named in a tobacco text, e.g. "Ecuador Habano", next to the leaf type of the whole text, to the extractor `cigarfinder`; a text with "seed" or "sandwich" gives none, and a text of countries only, e.g. "Ecuador Cameroon", gives no leaf type.
 - Added the report of prices that cannot be stored, of implausible lengths, and of values that contradict each other within a record to the extractor `cigarfinder`.
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
 
