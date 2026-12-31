@@ -43,6 +43,7 @@ pub trait GraphRepository: Send + Sync {
 /// calls are executed one after another. Every call blocks the thread.
 pub struct Client {
     run_id: String,
+    git_sha: String,
     store: Mutex<Store>,
 }
 
@@ -50,6 +51,7 @@ impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client")
             .field("run_id", &self.run_id)
+            .field("git_sha", &self.git_sha)
             .finish_non_exhaustive()
     }
 }
@@ -59,16 +61,22 @@ impl Client {
     ///
     /// `path` is the location of the `.rl` file, or `:memory:` to keep the data in memory only.
     /// `run_id` identifies the execution: its `Commit` records the created and updated nodes.
+    /// `git_sha` is the version of the app, stored in the `Commit`.
     ///
     /// # Errors
     ///
     /// Returns [`OpenError`] if an argument is empty, or the database cannot be opened.
-    pub fn open(path: &str, run_id: &str) -> Result<Self, OpenError> {
-        Self::open_with_clock(path, run_id, Box::new(SystemTime::now))
+    pub fn open(path: &str, run_id: &str, git_sha: &str) -> Result<Self, OpenError> {
+        Self::open_with_clock(path, run_id, git_sha, Box::new(SystemTime::now))
     }
 
-    fn open_with_clock(path: &str, run_id: &str, now: Now) -> Result<Self, OpenError> {
-        for (argument, value) in [("path", path), ("runID", run_id)] {
+    fn open_with_clock(
+        path: &str,
+        run_id: &str,
+        git_sha: &str,
+        now: Now,
+    ) -> Result<Self, OpenError> {
+        for (argument, value) in [("path", path), ("runID", run_id), ("gitSha", git_sha)] {
             if value.trim().is_empty() {
                 return Err(OpenError::MissingArgument { argument });
             }
@@ -90,6 +98,7 @@ impl Client {
         })?;
         Ok(Self {
             run_id: run_id.to_owned(),
+            git_sha: git_sha.to_owned(),
             store: Mutex::new(store),
         })
     }
@@ -101,7 +110,7 @@ impl GraphRepository for Client {
         let input = Input::new(&graphs);
         // The store recovers from a panic of another thread on its own, see `Store::write`.
         let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        store.write(&self.run_id, &input)
+        store.write(&self.run_id, &self.git_sha, &input)
     }
 }
 
@@ -213,13 +222,13 @@ impl Store {
     }
 
     /// Merges the input in a single transaction.
-    fn write(&mut self, run_id: &str, input: &Input<'_>) -> Result<(), WriteError> {
+    fn write(&mut self, run_id: &str, git_sha: &str, input: &Input<'_>) -> Result<(), WriteError> {
         // A panic in the previous call can leave its transaction open.
         self.rollback();
         self.connection
             .begin()
             .map_err(|error| storage_error("begin the transaction", &error))?;
-        let result = self.merge(run_id, input).and_then(|()| {
+        let result = self.merge(run_id, git_sha, input).and_then(|()| {
             self.connection
                 .commit()
                 .map(drop)
@@ -238,12 +247,12 @@ impl Store {
         }
     }
 
-    fn merge(&mut self, run_id: &str, input: &Input<'_>) -> Result<(), WriteError> {
+    fn merge(&mut self, run_id: &str, git_sha: &str, input: &Input<'_>) -> Result<(), WriteError> {
         let changes = self.find_changes(input)?;
         if changes.is_empty() {
             return Ok(());
         }
-        self.merge_commit(run_id)?;
+        self.merge_commit(run_id, git_sha)?;
         for (&label, nodes) in &changes.created {
             self.create_nodes(run_id, label, nodes)?;
         }
@@ -327,12 +336,16 @@ impl Store {
             .collect())
     }
 
-    fn merge_commit(&mut self, run_id: &str) -> Result<(), WriteError> {
+    fn merge_commit(&mut self, run_id: &str, git_sha: &str) -> Result<(), WriteError> {
         let created_at = DbValue::Int(self.clock.timestamp());
         self.run(
             "write the commit",
             MERGE_COMMIT,
-            [("runID", text(run_id)), ("createdAt", created_at)],
+            [
+                ("runID", text(run_id)),
+                ("createdAt", created_at),
+                ("gitSha", text(git_sha)),
+            ],
         )?;
         Ok(())
     }
@@ -420,7 +433,7 @@ const FIND_EDGES: &str = "UNWIND $rows AS row
     RETURN row.from, row.to";
 
 const MERGE_COMMIT: &str = "MERGE (c:Commit {idf: $runID})
-    ON CREATE SET c.createdAt = $createdAt";
+    ON CREATE SET c.createdAt = $createdAt, c.gitSha = $gitSha";
 
 /// The commit's edges are merged from the side of the node: `relate` reads all the edges that the
 /// transaction added to the first node of the pattern, and the commit gets one per created node.

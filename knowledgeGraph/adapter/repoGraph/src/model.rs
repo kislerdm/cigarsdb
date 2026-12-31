@@ -121,8 +121,6 @@ pub enum PropertyType {
     String,
     /// Text with an absolute URL that has a host.
     Url,
-    /// Text with a UUID of the version 7.
-    UuidV7,
     Int,
     /// Neither NaN nor infinite.
     Float,
@@ -133,7 +131,6 @@ impl fmt::Display for PropertyType {
         f.write_str(match self {
             Self::String => "a string",
             Self::Url => "an absolute URL",
-            Self::UuidV7 => "a uuidV7",
             Self::Int => "an int64",
             Self::Float => "a finite float64",
         })
@@ -206,10 +203,8 @@ impl NodeType {
     /// The properties of the node, except `idf`.
     pub(crate) const fn properties(self) -> &'static [Property] {
         const FACT: &[Property] = &[
-            required("uuid", PropertyType::UuidV7),
             required("url", PropertyType::Url),
             required("createdAt", PropertyType::Int),
-            required("gitSha", PropertyType::String),
         ];
         const LENGTH: &[Property] = &[required("mm", PropertyType::Float)];
         const RING_GAUGE: &[Property] = &[required("v", PropertyType::Int)];
@@ -403,7 +398,6 @@ mod tests {
         let text = match property.value_type {
             PropertyType::String => "string",
             PropertyType::Url => "url",
-            PropertyType::UuidV7 => "uuidV7",
             PropertyType::Int => "int",
             PropertyType::Float => "float64",
         };
@@ -417,8 +411,7 @@ mod tests {
             "string, url" => "url",
             "string, optional" => "string, optional",
             "int" | "Unix epoch, int64" => "int",
-            "uuidV7" | "float64" | "string" => definition,
-            _ if name == "gitSha" && definition.starts_with("string, ") => "string",
+            "float64" | "string" => definition,
             _ => unreachable!("unexpected definition: {line}"),
         };
         (name.to_owned(), text.to_owned())

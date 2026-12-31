@@ -18,6 +18,7 @@ use uuid::Uuid;
 const EVERY_ARGUMENT: &str = r#"{
     "kind": "extractor",
     "name": "cigarfinder",
+    "gitSha": "e19b57c",
     "httpBackoffMaxRetries": 3,
     "httpBackoffDelayMsInitial": 200,
     "httpBackoffDelayMsMax": 5000,
@@ -30,7 +31,14 @@ const EVERY_ARGUMENT: &str = r#"{
 }"#;
 
 /// The required arguments on the command line.
-const REQUIRED: [&str; 4] = ["--kind", "extractor", "--name", "cigarfinder"];
+const REQUIRED: [&str; 6] = [
+    "--kind",
+    "extractor",
+    "--name",
+    "cigarfinder",
+    "--gitSha",
+    "e19b57c",
+];
 
 fn parse(args: &[&str]) -> Result<Config, Error> {
     Config::parse(["extractor_cigarfinder"].iter().chain(args))
@@ -59,6 +67,7 @@ fn every_argument() -> Config {
     Config {
         kind: Kind::Extractor,
         name: "cigarfinder".to_owned(),
+        git_sha: "e19b57c".to_owned(),
         run_id: "run-1".to_owned(),
         cc_limit: NonZeroUsize::new(7).unwrap(),
         db_path: "/data/source.rl".to_owned(),
@@ -79,6 +88,7 @@ fn gives_the_defaults_for_what_is_not_provided() {
         Config {
             kind: Kind::Extractor,
             name: "cigarfinder".to_owned(),
+            git_sha: "e19b57c".to_owned(),
             run_id: config.run_id.clone(),
             cc_limit: NonZeroUsize::new(20).unwrap(),
             db_path: "cigarfinder.rl".to_owned(),
@@ -103,6 +113,8 @@ fn reads_every_argument_of_the_command_line() {
         "--kind",
         "extractor",
         "--name=cigarfinder",
+        "--gitSha",
+        "e19b57c",
         "--httpBackoffMaxRetries",
         "3",
         "--httpBackoffDelayMsInitial",
@@ -163,9 +175,10 @@ fn takes_different_arguments_from_different_sources() {
 }
 
 /// Every argument, with two values as JSON and as the command line have them.
-const ARGUMENTS: [(&str, [&str; 2]); 11] = [
+const ARGUMENTS: [(&str, [&str; 2]); 12] = [
     ("kind", ["\"extractor\"", "\"api\""]),
     ("name", ["\"cigarfinder\"", "\"other\""]),
+    ("gitSha", ["\"e19b57c\"", "\"af38f0f\""]),
     ("httpBackoffMaxRetries", ["10", "1"]),
     ("httpBackoffDelayMsInitial", ["100", "1"]),
     ("httpBackoffDelayMsMax", ["100", "1"]),
@@ -286,6 +299,7 @@ fn takes_the_required_arguments_from_any_source() {
     let (_dir, path) = file(r#"{"name": "cigarfinder"}"#);
 
     let config = parse(&[
+        "--gitSha=e19b57c",
         "--config",
         r#"{"kind": "extractor"}"#,
         "--configPath",
@@ -295,6 +309,7 @@ fn takes_the_required_arguments_from_any_source() {
 
     assert_eq!(config.kind, Kind::Extractor);
     assert_eq!(config.name, "cigarfinder");
+    assert_eq!(config.git_sha, "e19b57c");
     assert_eq!(config.db_path, "cigarfinder.rl");
 }
 
@@ -348,6 +363,7 @@ fn gives_the_arguments_of_the_logging_adapter() {
         adapter_logging::Config {
             kind: "extractor".to_owned(),
             name: "cigarfinder".to_owned(),
+            git_sha: "e19b57c".to_owned(),
             run_id: "run-1".to_owned(),
             level: Some("DEBUG".to_owned()),
             log_path: Some(PathBuf::from("/data/run.log")),
@@ -360,20 +376,15 @@ fn gives_the_arguments_of_the_logging_adapter() {
 
 #[test]
 fn gives_arguments_that_the_logging_adapter_accepts() {
-    for args in [
-        &REQUIRED[..],
-        &["--kind", "api", "--name", "api", "--logLevel", "INFO"],
-        &[
-            "--kind",
-            "merger",
-            "--name",
-            "merger",
-            "--logLevel",
-            "DEBUG",
-        ],
-        &[&REQUIRED[..], &["--logLevel", "ERROR"]].concat(),
+    for (kind, name, level) in [
+        ("extractor", "cigarfinder", None),
+        ("api", "api", Some("INFO")),
+        ("merger", "merger", Some("DEBUG")),
+        ("extractor", "cigarfinder", Some("ERROR")),
     ] {
-        let config = parse(args).unwrap().logging();
+        let mut args = vec!["--kind", kind, "--name", name, "--gitSha", "e19b57c"];
+        args.extend(level.iter().flat_map(|level| ["--logLevel", level]));
+        let config = parse(&args).unwrap().logging();
 
         let logger = Logger::with_writers(&config, io::sink(), io::sink(), SystemTime::now);
 
@@ -384,7 +395,7 @@ fn gives_arguments_that_the_logging_adapter_accepts() {
 #[test]
 fn accepts_api_and_merger_with_their_own_kind() {
     for (name, kind) in [("api", Kind::Api), ("merger", Kind::Merger)] {
-        let config = parse(&["--kind", name, "--name", name]).unwrap();
+        let config = parse(&["--kind", name, "--name", name, "--gitSha", "e19b57c"]).unwrap();
 
         assert_eq!(config.kind, kind);
         assert_eq!(config.name, name);
@@ -403,7 +414,7 @@ fn rejects_a_name_that_does_not_fit_the_kind() {
         ("merger", "api", "merger"),
         ("merger", "cigarfinder", "merger"),
     ] {
-        let error = parse(&["--kind", kind, "--name", name]).unwrap_err();
+        let error = parse(&["--kind", kind, "--name", name, "--gitSha", "e19b57c"]).unwrap_err();
 
         assert!(matches!(error, Error::KindName { .. }), "{error}");
         assert_eq!(
@@ -416,13 +427,18 @@ fn rejects_a_name_that_does_not_fit_the_kind() {
 #[test]
 fn rejects_a_missing_required_argument() {
     for (args, missing) in [
-        (&["--name", "cigarfinder"], "kind"),
-        (&["--kind", "extractor"], "name"),
+        (["--name", "cigarfinder", "--gitSha", "e19b57c"], "kind"),
+        (["--kind", "extractor", "--gitSha", "e19b57c"], "name"),
+        (["--kind", "extractor", "--name", "cigarfinder"], "gitSha"),
     ] {
-        let error = parse(args).unwrap_err();
+        let error = parse(&args).unwrap_err();
 
         assert!(
             matches!(error, Error::Missing { argument } if argument == missing),
+            "{error}"
+        );
+        assert!(
+            error.to_string().contains(&format!("`{missing}`")),
             "{error}"
         );
     }
@@ -438,6 +454,7 @@ fn returns_the_help() {
         for argument in [
             "--kind",
             "--name",
+            "--gitSha",
             "--httpBackoffMaxRetries",
             "--httpBackoffDelayMsInitial",
             "--httpBackoffDelayMsMax",
@@ -507,6 +524,8 @@ fn rejects_a_value_of_the_command_line_out_of_range() {
         ("httpBackoffDelayMsMax", "-1"),
         ("name", ""),
         ("name", " "),
+        ("gitSha", ""),
+        ("gitSha", " \t"),
         ("dbPath", ""),
         ("runID", ""),
         ("runID", "\t"),
@@ -516,11 +535,14 @@ fn rejects_a_value_of_the_command_line_out_of_range() {
         ("name", "/cigarfinder"),
     ] {
         let flag = format!("--{argument}");
-        let args = if argument == "name" {
-            vec!["--kind", "extractor", &flag, value]
-        } else {
-            [&REQUIRED[..], &[&flag, value]].concat()
-        };
+        // the value replaces the one of a required argument
+        let mut args: Vec<&str> = REQUIRED
+            .chunks(2)
+            .filter(|required| required[0] != flag)
+            .flatten()
+            .copied()
+            .collect();
+        args.extend([&flag, value]);
 
         let error = parse(&args).unwrap_err();
 
@@ -536,13 +558,17 @@ fn rejects_a_value_of_the_command_line_out_of_range() {
 }
 
 /// Values that no JSON source can have, with the argument that the error names.
-const INVALID_JSON_VALUES: [(&str, &str); 27] = [
+const INVALID_JSON_VALUES: [(&str, &str); 31] = [
     (r#"{"kind": "other"}"#, "kind"),
     (r#"{"kind": 1}"#, "kind"),
     (r#"{"kind": {"extractor": null}}"#, "kind"),
     (r#"{"name": 1}"#, "name"),
     (r#"{"name": ""}"#, "name"),
     (r#"{"name": "a/b"}"#, "name"),
+    (r#"{"gitSha": ""}"#, "gitSha"),
+    (r#"{"gitSha": " "}"#, "gitSha"),
+    (r#"{"gitSha": 1957}"#, "gitSha"),
+    (r#"{"gitSha": null}"#, "gitSha"),
     (r#"{"httpBackoffMaxRetries": 128}"#, "httpBackoffMaxRetries"),
     (r#"{"httpBackoffMaxRetries": -1}"#, "httpBackoffMaxRetries"),
     (r#"{"httpBackoffMaxRetries": "1"}"#, "httpBackoffMaxRetries"),

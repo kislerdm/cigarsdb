@@ -10,10 +10,7 @@ pub(crate) fn node(node_type: NodeType) -> (Node, String) {
     let node = Node::new(node_type);
     let (node, key) = match node_type {
         NodeType::Fact => (
-            node.with("uuid", "019b7a2c-5d1e-7c3a-9f00-0123456789ab")
-                .with("url", URL)
-                .with("createdAt", 1_767_139_200_i64)
-                .with("gitSha", "e19b6ce"),
+            node.with("url", URL).with("createdAt", 1_767_139_200_i64),
             URL,
         ),
         NodeType::Image | NodeType::Video => (
@@ -52,7 +49,6 @@ pub(crate) fn variants(node_type: NodeType) -> Vec<(&'static str, Node)> {
         let other: Value = match property.value_type {
             PropertyType::String => "other".into(),
             PropertyType::Url => "https://example.com/other".into(),
-            PropertyType::UuidV7 => "019b7a2c-5d1e-7c3a-9f00-ffffffffffff".into(),
             PropertyType::Int => 1.into(),
             PropertyType::Float => 0.5.into(),
         };

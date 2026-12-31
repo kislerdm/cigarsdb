@@ -29,7 +29,7 @@ description: Rust conventions for the knowledgeGraph Cargo workspace. Use when w
 - Logging uses `adapter_logging` with structured attributes, not `tracing`. Never log secrets or full response bodies.
 - Configuration comes from environment variables, parsed once at start-up into a typed struct.
 - Serialised field names are camelCase to match the README data model (`#[serde(rename_all = "camelCase")]`).
-- The git SHA stored in `Fact.gitSha` is injected at build time, not read at run time.
+- The git SHA of the app is the required argument `gitSha` of `adapter_cli`, given at run time. Pass it on to `adapter_logging` and `adapter_repo_graph`, and do not inject it at build time.
 
 ## Tests
 

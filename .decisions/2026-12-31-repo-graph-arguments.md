@@ -1,1 +1,1 @@
-`repoGraph` client requires `path` (the .rl file location) and `runID` (same as in `logging`).
+`repoGraph` client requires `path` (the .rl file location), `runID` and `gitSha` (both same as in `logging`).

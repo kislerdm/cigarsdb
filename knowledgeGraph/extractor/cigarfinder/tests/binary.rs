@@ -22,9 +22,23 @@ fn prints_the_help() {
 
 #[test]
 fn fails_on_an_unknown_argument() {
-    let output = extractor(&["--kind=extractor", "--name=cigarfinder", "--unknown"]);
+    let output = extractor(&[
+        "--kind=extractor",
+        "--name=cigarfinder",
+        "--gitSha=e19b57c",
+        "--unknown",
+    ]);
 
     assert!(!output.status.success(), "{output:?}");
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.contains("--unknown"), "{error}");
+}
+
+#[test]
+fn fails_without_the_version() {
+    let output = extractor(&["--kind=extractor", "--name=cigarfinder"]);
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("`gitSha` is required"), "{error}");
 }

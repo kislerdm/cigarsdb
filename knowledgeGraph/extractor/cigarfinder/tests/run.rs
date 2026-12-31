@@ -3,7 +3,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
@@ -162,7 +161,7 @@ impl Harness {
     fn failing_database(failure: Option<(usize, fn() -> WriteError)>) -> Self {
         let world = Arc::new(World::default());
         let repository = Arc::new(Repository {
-            database: adapter_repo_graph::Client::open(":memory:", "run-1").unwrap(),
+            database: adapter_repo_graph::Client::open(":memory:", "run-1", "e19b57c").unwrap(),
             world: Arc::clone(&world),
             graphs: Mutex::default(),
             failure,
@@ -198,6 +197,7 @@ impl Harness {
             &adapter_logging::Config {
                 kind: "extractor".to_owned(),
                 name: "cigarfinder".to_owned(),
+                git_sha: "e19b57c".to_owned(),
                 run_id: "run-1".to_owned(),
                 level: None,
                 log_path: None,
@@ -416,23 +416,16 @@ async fn starts_a_batch_after_the_previous_one_is_stored_and_a_second_passed() {
 }
 
 #[tokio::test]
-async fn stamps_the_facts_of_the_run() {
+async fn stamps_the_facts_with_the_time_of_the_run() {
     let harness = Harness::new();
 
     harness.run(1, catalogue(1, 1)).await.unwrap();
 
     let graphs = harness.repository.graphs.lock().unwrap();
-    let uuids: BTreeSet<String> = graphs
-        .iter()
-        .map(|graph| graph.nodes[0].properties["uuid"].to_string())
-        .collect();
-    assert_eq!(uuids.len(), 2);
+    assert_eq!(graphs.len(), 2);
     for graph in graphs.iter() {
         let fact = &graph.nodes[0].properties;
         assert_eq!(fact["createdAt"], Value::Int(1_798_700_000));
-        let git_sha = fact["gitSha"].to_string();
-        assert_eq!(git_sha.len(), 40, "{git_sha}");
-        assert!(git_sha.bytes().all(|b| b.is_ascii_hexdigit()), "{git_sha}");
     }
 }
 
@@ -966,9 +959,7 @@ async fn logs_the_start_the_batches_and_the_end() {
 
     harness.run(2, catalogue(20, 1)).await.unwrap();
 
-    let start = harness.line("extraction started");
-    assert_eq!(start["ccLimit"], 2);
-    assert_eq!(start["gitSha"].as_str().unwrap().len(), 40);
+    assert_eq!(harness.line("extraction started"), json!({"ccLimit": 2}));
     assert_eq!(
         harness.logged("batch stored"),
         [
@@ -988,9 +979,7 @@ async fn logs_the_start_the_batches_and_the_end() {
 fn without_stamps(graphs: &[Graph]) -> Vec<Graph> {
     let mut graphs = graphs.to_vec();
     for graph in &mut graphs {
-        for property in ["uuid", "createdAt"] {
-            graph.nodes[0].properties.remove(property).unwrap();
-        }
+        graph.nodes[0].properties.remove("createdAt").unwrap();
     }
     graphs
 }

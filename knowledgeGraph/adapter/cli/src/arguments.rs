@@ -21,6 +21,9 @@ pub(crate) struct Arguments {
     /// Required: the name of the source for an extractor, else the same as the kind
     #[arg(long)]
     pub(crate) name: Option<String>,
+    /// Required: version of the app, the SHA of its git commit
+    #[arg(long)]
+    pub(crate) git_sha: Option<String>,
     /// Max number of retries of an http call
     #[arg(long, allow_negative_numbers = true)]
     pub(crate) http_backoff_max_retries: Option<i8>,
@@ -116,6 +119,7 @@ impl Arguments {
         }
         for (argument, value) in [
             ("name", &self.name),
+            ("gitSha", &self.git_sha),
             ("dbPath", &self.db_path),
             ("runID", &self.run_id),
             ("logPath", &self.log_path),
@@ -139,6 +143,7 @@ impl Arguments {
         let combined = Self {
             kind: only(sources, "kind", |a| &a.kind, c),
             name: only(sources, "name", |a| &a.name, c),
+            git_sha: only(sources, "gitSha", |a| &a.git_sha, c),
             http_backoff_max_retries: only(
                 sources,
                 "httpBackoffMaxRetries",

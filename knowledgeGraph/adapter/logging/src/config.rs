@@ -14,7 +14,8 @@ pub(crate) enum Level {
 }
 
 /// The arguments of the logger, as `README.md` defines them, not validated yet: the
-/// [`Logger`](crate::Logger) validates them. A blank `kind`, `name` or `run_id` is not provided.
+/// [`Logger`](crate::Logger) validates them. A blank required argument is
+/// not provided.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
     /// `kind`: the component, `extractor`, `api` or `merger`.
@@ -22,6 +23,8 @@ pub struct Config {
     /// `name`: `api` for the kind `api`, `merger` for `merger`, and the name of the source, e.g.
     /// `cigarfinder`, for `extractor`.
     pub name: String,
+    /// `gitSha`: the version of the app, the SHA of its git commit.
+    pub git_sha: String,
     /// `runID`: the ID of the execution.
     pub run_id: String,
     /// `level`: which messages are reported, `INFO` if it is `None`.
@@ -41,6 +44,7 @@ impl Config {
         for (argument, value) in [
             ("kind", &self.kind),
             ("name", &self.name),
+            ("gitSha", &self.git_sha),
             ("runID", &self.run_id),
         ] {
             if value.trim().is_empty() {

@@ -10,17 +10,15 @@
 //! let mut graph = Graph::default();
 //! let fact = graph.add_node(
 //!     Node::new(NodeType::Fact)
-//!         .with("uuid", "019b7a2c-5d1e-7c3a-9f00-0123456789ab")
 //!         .with("url", "https://example.com/cigars#no-2")
-//!         .with("createdAt", 1_767_139_200_i64)
-//!         .with("gitSha", "e19b6ce"),
+//!         .with("createdAt", 1_767_139_200_i64),
 //! );
 //! let gauge = graph.add_node(Node::new(NodeType::RingGauge).with("v", 52));
 //! let pressed = graph.add_node(Node::new(NodeType::CigarBoxpressed));
 //! graph.add_edge(EdgeType::Shape, fact, gauge);
 //! graph.add_edge(EdgeType::Shape, fact, pressed);
 //!
-//! let client = Client::open(":memory:", "run-1")?;
+//! let client = Client::open(":memory:", "run-1", "e19b6ce")?;
 //! client.write(&[graph])?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

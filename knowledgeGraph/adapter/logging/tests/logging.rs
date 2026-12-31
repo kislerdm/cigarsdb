@@ -71,6 +71,7 @@ fn config() -> Config {
     Config {
         kind: "extractor".to_owned(),
         name: "cigarfinder".to_owned(),
+        git_sha: "e19b57c".to_owned(),
         run_id: "run-1".to_owned(),
         level: None,
         log_path: None,
@@ -88,6 +89,7 @@ fn record(level: &str, msg: &str) -> Value {
         "timestamp": NOW,
         "kind": "extractor",
         "name": "cigarfinder",
+        "gitSha": "e19b57c",
         "runID": "run-1",
         "level": level,
         "msg": msg,
@@ -178,8 +180,8 @@ fn a_line_has_the_attributes_in_the_order_of_the_readme() {
     assert_eq!(
         stdout.text(),
         "{\"timestamp\":\"2026-12-31T20:15:04.123Z\",\"kind\":\"extractor\",\
-         \"name\":\"cigarfinder\",\"runID\":\"run-1\",\"level\":\"INFO\",\"msg\":\"m\",\
-         \"attrs\":{\"a\":1}}\n"
+         \"name\":\"cigarfinder\",\"gitSha\":\"e19b57c\",\"runID\":\"run-1\",\
+         \"level\":\"INFO\",\"msg\":\"m\",\"attrs\":{\"a\":1}}\n"
     );
 }
 
@@ -279,11 +281,12 @@ fn init_error(config: &Config) -> Error {
 #[test]
 fn init_fails_without_a_required_argument() {
     for blank in ["", " \t"] {
-        for argument in ["kind", "name", "runID"] {
+        for argument in ["kind", "name", "gitSha", "runID"] {
             let mut config = config();
             match argument {
                 "kind" => blank.clone_into(&mut config.kind),
                 "name" => blank.clone_into(&mut config.name),
+                "gitSha" => blank.clone_into(&mut config.git_sha),
                 _ => blank.clone_into(&mut config.run_id),
             }
 

@@ -1,7 +1,6 @@
 //! The conversion of a [`Product`] to a graph of the data model.
 
 use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, ValidationError, validate};
-use uuid::Uuid;
 
 use crate::page::Product;
 use crate::values::{self, is_placeholder};
@@ -25,12 +24,8 @@ const FACT: usize = 0;
 /// The values of a `Fact` that are set by the run of the extractor.
 #[derive(Debug, Clone)]
 pub struct Stamp {
-    /// `uuid` of the `Fact`, version 7.
-    pub uuid: Uuid,
     /// Time of the creation, Unix epoch.
     pub created_at: i64,
-    /// Git SHA of the extractor.
-    pub git_sha: String,
 }
 
 /// The graph of a product.
@@ -91,10 +86,8 @@ pub fn to_graph(product: &Product, stamp: &Stamp) -> Result<Conversion, NoGraph>
     let mut builder = Builder::default();
     builder.graph.add_node(
         Node::new(NodeType::Fact)
-            .with("uuid", stamp.uuid.to_string())
             .with("url", format!("{PRODUCT_URL}{id}"))
-            .with("createdAt", stamp.created_at)
-            .with("gitSha", stamp.git_sha.as_str()),
+            .with("createdAt", stamp.created_at),
     );
     builder.identity(product);
     builder.price(product);

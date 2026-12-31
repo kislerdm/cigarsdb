@@ -4,7 +4,6 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use url::{SyntaxViolation, Url};
-use uuid::{Uuid, Variant, Version};
 
 use crate::error::{EdgeError, GraphError, NodeError, ValidationError};
 use crate::graph::{Edge, Graph, Node, Value};
@@ -188,9 +187,6 @@ fn has_type(value: &Value, value_type: PropertyType) -> bool {
         (PropertyType::String, Value::String(_)) | (PropertyType::Int, Value::Int(_)) => true,
         (PropertyType::Float, Value::Float(v)) => v.is_finite(),
         (PropertyType::Url, Value::String(v)) => is_url(v),
-        (PropertyType::UuidV7, Value::String(v)) => Uuid::parse_str(v).is_ok_and(|uuid| {
-            uuid.get_version() == Some(Version::SortRand) && uuid.get_variant() == Variant::RFC4122
-        }),
         _ => false,
     }
 }

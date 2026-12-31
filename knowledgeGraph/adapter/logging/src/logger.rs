@@ -18,8 +18,8 @@ use crate::{Config, Error};
 /// The attributes of a message, logged as `attrs`.
 pub type Attrs = HashMap<String, Value>;
 
-/// Logs messages as jsonl: one JSON object per line with `timestamp`, `kind`, `name`, `runID`,
-/// `level`, `msg`, and `attrs` if the caller provides them.
+/// Logs messages as jsonl: one JSON object per line with `timestamp`, `kind`, `name`, `gitSha`,
+/// `runID`, `level`, `msg`, and `attrs` if the caller provides them.
 ///
 /// The `level` of the [`Config`] selects the messages that are logged. The levels are not ordered
 /// by severity as in other loggers:
@@ -81,6 +81,7 @@ impl Logger {
         Ok(Self(Arc::new(Mutex::new(Inner {
             kind: config.kind.clone(),
             name: config.name.clone(),
+            git_sha: config.git_sha.clone(),
             run_id: config.run_id.clone(),
             threshold,
             now: Box::new(now),
@@ -142,6 +143,8 @@ struct Line<'a> {
     timestamp: String,
     kind: &'a str,
     name: &'a str,
+    #[serde(rename = "gitSha")]
+    git_sha: &'a str,
     #[serde(rename = "runID")]
     run_id: &'a str,
     level: Level,
@@ -153,6 +156,7 @@ struct Line<'a> {
 struct Inner {
     kind: String,
     name: String,
+    git_sha: String,
     run_id: String,
     threshold: Level,
     now: Box<dyn Fn() -> SystemTime + Send>,
@@ -191,6 +195,7 @@ impl Inner {
             timestamp: rfc3339((self.now)()),
             kind: &self.kind,
             name: &self.name,
+            git_sha: &self.git_sha,
             run_id: &self.run_id,
             level,
             msg,
@@ -316,6 +321,7 @@ mod tests {
         let config = Config {
             kind: "api".to_owned(),
             name: "api".to_owned(),
+            git_sha: "e19b57c".to_owned(),
             run_id: "run-1".to_owned(),
             ..Config::default()
         };

@@ -73,7 +73,8 @@ fn check(config: &Config) -> Result<(), String> {
 /// Opens the client and the database before the first request.
 fn open(config: &Config) -> Result<(Client, Arc<dyn GraphRepository>), Box<dyn Error>> {
     let client = Client::new(config.http)?;
-    let database = adapter_repo_graph::Client::open(&config.db_path, &config.run_id)?;
+    let database =
+        adapter_repo_graph::Client::open(&config.db_path, &config.run_id, &config.git_sha)?;
     Ok((client, Arc::new(database)))
 }
 
@@ -88,6 +89,7 @@ mod tests {
             "extractor",
             &format!("--kind={kind}"),
             &format!("--name={name}"),
+            "--gitSha=e19b57c",
         ];
         Config::parse(arguments).unwrap()
     }

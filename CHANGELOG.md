@@ -14,7 +14,7 @@
 - Added the unit of the length, and the names of the product attributes that are not read, to the records of the extractor `cigarfinder`; ratings are ignored.
 - Added the validation to the adapter `repoGraph` that rejects the nodes with the same type and `idf` and different properties in one input.
 - Added the conversion of a cigar of the cigarfinder.com API to a graph of the data model to the extractor `cigarfinder`; values that cannot be read with certainty are reported, and the seller's link is not read anymore.
-- Added the `Client` to the adapter `repoGraph`: it opens, or creates the `.rl` database, stored as Parquet, and merges the graphs with `write` in a single transaction. The created and updated nodes are recorded against the `Commit` of the run; `edgeCreated` is left to the vault.
+- Added the `Client` to the adapter `repoGraph`: it opens, or creates the `.rl` database, stored as Parquet, and merges the graphs with `write` in a single transaction. The created and updated nodes are recorded against the `Commit` of the run, which has its `gitSha`; `edgeCreated` is left to the vault.
 - Added the merge by node type and `idf` to the adapter `repoGraph`: a stored node of any type gets the properties of the input, missing ones are removed, and all previous ones are kept in `nodeUpdated`.
 - Added the price history: `Price` has `lastCheckedAt` instead of `createdAt`, and is identified by its `Fact`, shop, amount, currency and unit. An unchanged price updates `lastCheckedAt`, a changed one is a new node.
 - Added the rule that the extractors preserve the original values to the skill `add-extractor`, and applied it to the extractor `cigarfinder`: texts are written exactly as sent, only numbers are converted, and flavours and countries of tobacco origin are split.
@@ -22,9 +22,9 @@
 - Added the report of prices that cannot be stored, of implausible lengths, and of values that contradict each other within a record to the extractor `cigarfinder`.
 - Added the `Client` to the adapter `http`: it retries failed requests after the delay of `Retry-After`, or of a `constant`, `linear` or `exp` back-off, and gives up with an error that names the url, the attempts and the last cause. `send` streams the response body, `fetch` reads it into memory and also retries if it breaks off.
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
-- Added the `Logger` to the adapter `logging`: it writes jsonl lines with a UTC `timestamp` to stdout and stderr, and to the file at `logPath`, filtered by `level`.
-- Added the `Config` to the adapter `cli`: the arguments of the command line, `config` and `configPath`, with the new `ccLimit`, `dbPath`, `runID`, `logLevel` and `logPath`, and early errors that name the source and the argument, also for an argument that is set in more than one source.
-- Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests with a 1 s pause, stores each batch with the git SHA of the build, logs failed pages and everything left out, and fails if pages were lost or nothing was stored.
+- Added the `Logger` to the adapter `logging`: it writes jsonl lines with a UTC `timestamp`, the `gitSha` and the `runID` to stdout and stderr, and to the file at `logPath`, filtered by `level`.
+- Added the `Config` to the adapter `cli`: the arguments of the command line, `config` and `configPath`, with the new required `gitSha`, and the new optional `ccLimit`, `dbPath`, `runID`, `logLevel` and `logPath`, and early errors that name the source and the argument, also for an argument that is set in more than one source.
+- Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests with a 1 s pause, stores each batch, logs failed pages and everything left out, and fails if pages were lost or nothing was stored.
 
 ## 0.5.0 - 2026-11-23
 

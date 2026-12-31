@@ -18,11 +18,12 @@ use crate::model::EDGES;
 use crate::validate::validate;
 
 const RUN: &str = "run-1";
+const GIT_SHA: &str = "e19b6ce";
 const NOW: Duration = Duration::from_millis(1_767_139_200_123);
 const IMAGE_URL: &str = "https://example.com/1";
 
 fn open(path: &str, run_id: &str) -> Client {
-    Client::open_with_clock(path, run_id, Box::new(|| UNIX_EPOCH + NOW)).unwrap()
+    Client::open_with_clock(path, run_id, GIT_SHA, Box::new(|| UNIX_EPOCH + NOW)).unwrap()
 }
 
 fn client() -> Client {
@@ -193,13 +194,16 @@ fn joined(graphs: &[Graph]) -> Graph {
 
 #[test]
 fn requires_the_arguments() {
-    for (path, run_id, argument) in [
-        ("", RUN, "path"),
-        (IN_MEMORY, "", "runID"),
-        (" ", RUN, "path"),
+    for (path, run_id, git_sha, argument) in [
+        ("", RUN, GIT_SHA, "path"),
+        (" ", RUN, GIT_SHA, "path"),
+        (IN_MEMORY, "", GIT_SHA, "runID"),
+        (IN_MEMORY, " \t", GIT_SHA, "runID"),
+        (IN_MEMORY, RUN, "", "gitSha"),
+        (IN_MEMORY, RUN, " \t", "gitSha"),
     ] {
         assert_eq!(
-            Client::open(path, run_id).unwrap_err(),
+            Client::open(path, run_id, git_sha).unwrap_err(),
             OpenError::MissingArgument { argument }
         );
     }
@@ -212,19 +216,19 @@ fn rejects_inaccessible_path() {
     std::fs::write(&file, "text").unwrap();
 
     let below_a_file = file.join("db.rl");
-    let error = Client::open(below_a_file.to_str().unwrap(), RUN).unwrap_err();
+    let error = Client::open(below_a_file.to_str().unwrap(), RUN, GIT_SHA).unwrap_err();
     assert!(matches!(error, OpenError::Storage { .. }), "{error:?}");
 
     let not_a_database = dir.path().join("text.rl");
     std::fs::copy(&file, &not_a_database).unwrap();
-    let error = Client::open(not_a_database.to_str().unwrap(), RUN).unwrap_err();
+    let error = Client::open(not_a_database.to_str().unwrap(), RUN, GIT_SHA).unwrap_err();
     assert!(matches!(error, OpenError::Storage { .. }), "{error:?}");
     assert_eq!(std::fs::read_to_string(&not_a_database).unwrap(), "text");
 
     let directory = dir.path().join("db");
     let path = directory.to_str().unwrap().to_owned();
     assert_eq!(
-        Client::open(&path, RUN).unwrap_err(),
+        Client::open(&path, RUN, GIT_SHA).unwrap_err(),
         OpenError::NotRlFile { path }
     );
     assert!(!directory.exists());
@@ -242,7 +246,7 @@ fn creates_the_database_and_preserves_the_existing_data() {
     let before = dump(&first);
 
     assert_eq!(
-        Client::open(path, RUN).unwrap_err(),
+        Client::open(path, RUN, GIT_SHA).unwrap_err(),
         OpenError::Locked { path: path.into() }
     );
     drop(first);
@@ -386,7 +390,7 @@ fn invalid_input_leaves_the_graph_intact() {
         with_edge(Edge::new(EdgeType::Shape, 2, 0)),
         fact_with(URL, [review("a"), review("b")]),
         with_node(node(NodeType::Price).0),
-        with_node(fact(URL).with("gitSha", "other")),
+        with_node(fact(URL).with("createdAt", 1)),
         fact_with(URL, [price(1.0, 1), price(1.0, 2)]),
         fact_with(
             URL,
@@ -517,9 +521,7 @@ fn stored_node_gets_the_properties_of_the_input() {
     }
     // With the number of the properties: `info` is optional.
     let expected = [
-        (NodeType::Fact, "createdAt", 4),
-        (NodeType::Fact, "gitSha", 4),
-        (NodeType::Fact, "uuid", 4),
+        (NodeType::Fact, "createdAt", 2),
         (NodeType::Image, "info", 1),
         (NodeType::Image, "info", 2),
         (NodeType::Price, "lastCheckedAt", 5),
@@ -663,7 +665,8 @@ fn created_nodes_are_linked_to_the_commit() {
         stored_commits(&client),
         [map([
             (IDF, text(RUN)),
-            ("createdAt", DbValue::Int(1_767_139_200))
+            ("createdAt", DbValue::Int(1_767_139_200)),
+            ("gitSha", text(GIT_SHA)),
         ])]
     );
 
@@ -675,6 +678,92 @@ fn created_nodes_are_linked_to_the_commit() {
     let second = [link("run-2", "nodeCreated", "CigarName3")];
     assert_eq!(texts(&client, ends), [&first[..], &second[..]].concat());
     assert_eq!(stored_commits(&client).len(), 2);
+}
+
+/// `idf` of the `Commit` is the ID of its run.
+#[test]
+fn every_run_records_its_changes_against_a_commit_with_its_version() {
+    let versions = [("run-1", "e19b6ce"), ("run-2", "450f8b3")];
+    let mut client = client();
+    for ((run_id, git_sha), time) in versions.into_iter().zip([1, 2]) {
+        client = next_run(client, run_id);
+        git_sha.clone_into(&mut client.git_sha);
+        let ends = [name("No. 2"), name(run_id), price(9.5, time)];
+        client.write(&[fact_with(URL, ends)]).unwrap();
+        // another call of the run
+        client
+            .write(&[fact_with(URL, [name("No. 2"), name("No. 3")])])
+            .unwrap();
+    }
+
+    assert_eq!(
+        stored_commits(&client),
+        versions.map(|(run_id, git_sha)| map([
+            (IDF, text(run_id)),
+            ("createdAt", DbValue::Int(1_767_139_200)),
+            ("gitSha", text(git_sha)),
+        ]))
+    );
+    let price = format!("Price{URL}Shop9.5EUR20");
+    let fact = format!("Fact{URL}");
+    assert_eq!(
+        texts(
+            &client,
+            "MATCH (c:Commit)-[r]->(n)
+             RETURN c.gitSha, type(r), n.idf ORDER BY c.idf, type(r), n.idf"
+        ),
+        [
+            ["e19b6ce", "nodeCreated", "CigarNameNo. 2"],
+            ["e19b6ce", "nodeCreated", "CigarNameNo. 3"],
+            ["e19b6ce", "nodeCreated", "CigarNamerun-1"],
+            ["e19b6ce", "nodeCreated", &fact],
+            ["e19b6ce", "nodeCreated", &price],
+            ["450f8b3", "nodeCreated", "CigarNamerun-2"],
+            ["450f8b3", "nodeUpdated", &price],
+        ]
+    );
+}
+
+/// Only the times differ between the runs.
+#[test]
+fn a_run_on_unchanged_data_creates_no_node_except_the_commit() {
+    let input = |time: i64| {
+        let mut graph = fact_with(URL, [name("No. 2"), price(9.5, time)]);
+        graph.nodes[0] = fact(URL).with("createdAt", time);
+        [graph]
+    };
+    let client = client();
+    client.write(&input(1)).unwrap();
+    let edges = "(a)-[]->() WHERE NOT a:Commit";
+    let (nodes, edges_before) = (count(&client, "(n)"), count(&client, edges));
+
+    let client = next_run(client, "run-2");
+    client.write(&input(2)).unwrap();
+
+    assert_eq!(count(&client, "(n)"), nodes + 1);
+    assert_eq!(count(&client, edges), edges_before);
+    assert_eq!(count(&client, "(:Commit {idf: 'run-2'})"), 1);
+    assert_eq!(
+        count(&client, "(:Commit {idf: 'run-2'})-[:nodeCreated]->()"),
+        0
+    );
+    let [idf, price] = [format!("Fact{URL}"), format!("Price{URL}Shop9.5EUR20")];
+    assert_eq!(
+        rows(
+            &client,
+            "MATCH (:Commit {idf: 'run-2'})-[r:nodeUpdated]->(n)
+             RETURN n.idf, r.createdAt, r.lastCheckedAt ORDER BY n.idf"
+        ),
+        [
+            vec![text(&idf), DbValue::Int(1), DbValue::Null],
+            vec![text(&price), DbValue::Null, DbValue::Int(1)],
+        ]
+    );
+    let stored_fact = fact(URL).with("createdAt", 2);
+    assert_eq!(
+        stored(&client, NodeType::Fact),
+        [expected(&stored_fact, &idf)]
+    );
 }
 
 #[test]
@@ -800,12 +889,13 @@ fn repeated_queries_change_nothing() {
     // The queries do not rely on the client to skip the stored nodes: `CREATE_NODES` keeps their
     // values, and `UPDATE_NODES` skips the equal ones.
     let mut graph = fact_with(URL, [name("1"), (EdgeType::Media, image(Some("back")))]);
-    graph.nodes[0] = fact(URL).with("gitSha", "other");
+    graph.nodes[0] = fact(URL).with("createdAt", 1);
     let input = [graph];
     let graphs = check(&input).unwrap();
     let input = Input::new(&graphs);
     let mut store = client.store.lock().unwrap();
-    store.merge_commit(RUN).unwrap();
+    // the `Commit` keeps the version that created it
+    store.merge_commit(RUN, "other").unwrap();
     for (&label, nodes) in &input.nodes {
         let nodes: Vec<_> = nodes.values().copied().collect();
         store.create_nodes(RUN, label, &nodes).unwrap();
@@ -913,7 +1003,7 @@ fn panic_at_any_point_leaves_the_graph_intact() {
         assert!(left > 0, "the clock fails");
         UNIX_EPOCH + NOW
     };
-    let client = Client::open_with_clock(IN_MEMORY, RUN, Box::new(clock)).unwrap();
+    let client = Client::open_with_clock(IN_MEMORY, RUN, GIT_SHA, Box::new(clock)).unwrap();
     client.write(&stored).unwrap();
     let client = next_run(client, "run-2");
     let before = dump(&client);

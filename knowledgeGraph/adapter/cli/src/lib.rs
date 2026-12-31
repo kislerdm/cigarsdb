@@ -11,6 +11,7 @@
 //!     "extractor_cigarfinder",
 //!     "--kind=extractor",
 //!     "--name=cigarfinder",
+//!     "--gitSha=e19b57c",
 //!     "--config",
 //!     r#"{"ccLimit": 5}"#,
 //! ])?;

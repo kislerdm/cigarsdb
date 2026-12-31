@@ -7,17 +7,10 @@ use adapter_repo_graph::{
     ValidationError, Value, validate,
 };
 
-const UUID_V7: &str = "019b7a2c-5d1e-7c3a-9f00-0123456789ab";
-const UUID_V4: &str = "3f2b8c1e-4d5a-4b6c-8d7e-0123456789ab";
-/// The version is 7, but the variant is not the one of the UUID standard.
-const UUID_WRONG_VARIANT: &str = "019b7a2c-5d1e-7c3a-0f00-0123456789ab";
-
 fn fact() -> Node {
     Node::new(NodeType::Fact)
-        .with("uuid", UUID_V7)
         .with("url", "https://example.com/cigars#1")
         .with("createdAt", 1_767_139_200_i64)
-        .with("gitSha", "e19b6ce")
 }
 
 /// `Fact-[:id]->CigarName`, a valid graph to break in the tests.
@@ -162,7 +155,7 @@ fn rejects_missing_property() {
         node_error(Node::new(NodeType::Vitola)),
         NodeError::MissingProperty { property: "v" }
     );
-    for property in ["uuid", "url", "createdAt", "gitSha"] {
+    for property in ["url", "createdAt"] {
         let mut node = fact();
         node.properties.remove(property);
         assert_eq!(node_error(node), NodeError::MissingProperty { property });
@@ -183,11 +176,20 @@ fn rejects_property_not_in_the_data_model() {
             property: "v".to_owned()
         }
     );
+    // the run and its version belong to the `Commit`
+    for property in ["uuid", "gitSha", "runID"] {
+        assert_eq!(
+            node_error(fact().with(property, "019b7a2c-5d1e-7c3a-9f00-0123456789ab")),
+            NodeError::UnknownProperty {
+                property: property.to_owned()
+            }
+        );
+    }
 }
 
 #[test]
 fn rejects_property_of_the_wrong_type() {
-    let cases: [(Node, &'static str, PropertyType, Value); 12] = [
+    let cases: [(Node, &'static str, PropertyType, Value); 9] = [
         (vitola(), "v", PropertyType::String, 1.into()),
         (
             Node::new(NodeType::Length),
@@ -227,14 +229,6 @@ fn rejects_property_of_the_wrong_type() {
             PropertyType::Url,
             "mailto:info@example.com".into(),
         ),
-        (fact(), "uuid", PropertyType::UuidV7, UUID_V4.into()),
-        (
-            fact(),
-            "uuid",
-            PropertyType::UuidV7,
-            UUID_WRONG_VARIANT.into(),
-        ),
-        (fact(), "uuid", PropertyType::UuidV7, "1".into()),
     ];
     for (node, property, expected, value) in cases {
         assert_eq!(
@@ -532,43 +526,37 @@ fn different_texts_of_different_facts_are_valid() {
 
 #[test]
 fn rejects_conflicting_facts() {
-    for (property, value) in [
-        ("uuid", "019b7a2c-5d1e-7c3a-9f00-ba9876543210".into()),
-        ("createdAt", Value::Int(1_767_225_600)),
-        ("gitSha", "450f8b3".into()),
-    ] {
-        let other = fact().with(property, value);
-        let conflict = |graph, node| {
-            Err(ValidationError::Node {
-                graph,
-                node,
-                node_type: "Fact".to_owned(),
-                reason: NodeError::Conflict {
-                    property,
-                    idf: "Facthttps://example.com/cigars#1".to_owned(),
-                    graph: 0,
-                    node: 0,
-                },
-            })
-        };
-        let mut second = valid_graph();
-        second.nodes[0] = other.clone();
-        assert_eq!(validate(&[valid_graph(), second]), conflict(1, 0));
-        assert_eq!(validate(&[graph_with(other)]), conflict(0, 2));
-    }
+    let other = fact().with("createdAt", 1_767_225_600_i64);
+    let conflict = |graph, node| {
+        Err(ValidationError::Node {
+            graph,
+            node,
+            node_type: "Fact".to_owned(),
+            reason: NodeError::Conflict {
+                property: "createdAt",
+                idf: "Facthttps://example.com/cigars#1".to_owned(),
+                graph: 0,
+                node: 0,
+            },
+        })
+    };
+    let mut second = valid_graph();
+    second.nodes[0] = other.clone();
+    assert_eq!(validate(&[valid_graph(), second]), conflict(1, 0));
+    assert_eq!(validate(&[graph_with(other.clone())]), conflict(0, 2));
     assert_eq!(validate(&[graph_with(fact())]), Ok(()));
 
     // the copies with different properties are the reason, also if a price is connected to both
     let mut graph = graph_with(price());
     graph.add_edge(EdgeType::Price, 0, 2);
-    let other = graph.add_node(fact().with("gitSha", "450f8b3"));
+    let other = graph.add_node(other);
     graph.add_edge(EdgeType::Price, other, 2);
     assert!(matches!(
         validate(&[graph]),
         Err(ValidationError::Node {
             node: 3,
             reason: NodeError::Conflict {
-                property: "gitSha",
+                property: "createdAt",
                 ..
             },
             ..

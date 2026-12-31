@@ -12,7 +12,6 @@ use adapter_repo_graph::{Graph, GraphRepository, WriteError};
 use futures_util::future::join_all;
 use serde_json::json;
 use tokio::task::{self, JoinError};
-use uuid::Uuid;
 
 use crate::convert::{CIGAR_CATEGORIES, NoGraph, Stamp, to_graph};
 use crate::page::{Page, Product, RecordError, parse_page};
@@ -24,8 +23,6 @@ const PRODUCTS_URL: &str = "https://cigarfinder.com/api/v1/products";
 const PER_PAGE: u64 = 15;
 /// The pause after every batch, not to load the server without a break.
 const BATCH_DELAY: Duration = Duration::from_secs(1);
-/// `Fact.gitSha`, set by the build script.
-const GIT_SHA: &str = env!("GIT_SHA");
 
 /// Why a run failed. The batches that were stored before are kept.
 #[derive(Debug, thiserror::Error)]
@@ -87,7 +84,7 @@ pub async fn run(
     logger: &Logger,
     timer: &dyn Timer,
 ) -> Result<(), RunError> {
-    let start = attrs([("ccLimit", json!(cc_limit)), ("gitSha", json!(GIT_SHA))]);
+    let start = attrs([("ccLimit", json!(cc_limit))]);
     logger.info("extraction started", Some(&start));
 
     let mut run = Run {
@@ -291,12 +288,7 @@ impl Run<'_> {
 
     /// The graph of the product, if it has one. What is left out is counted.
     fn convert(&mut self, url: &str, product: &Product, created_at: i64) -> Option<Graph> {
-        let stamp = Stamp {
-            uuid: Uuid::now_v7(),
-            created_at,
-            git_sha: GIT_SHA.to_owned(),
-        };
-        let conversion = to_graph(product, &stamp);
+        let conversion = to_graph(product, &Stamp { created_at });
         if let Err(NoGraph::NotACigar { .. }) = conversion {
             let title = product.category_title.as_deref().unwrap_or("unknown");
             *self.report.skipped.entry(shorten(title)).or_default() += 1;

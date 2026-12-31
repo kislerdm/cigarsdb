@@ -94,6 +94,12 @@ _Concurrency and idempotency_:
 - A failed execution leaves the vault intact.
 - The merge is idempotent: merging the same individual Data Source X repeatedly yields the same vault. The idempotency is defined on the level of the graph queries.
 
+#### Merger
+
+_Requirements_:
+
+- Reconciliation: the individual Data Source keeps the previous values of a cigar's attribute next to the new one, e.g., both the old and the new `CigarStrength`. The merger reconciles them per Data Source: it picks the last value across all `Fact`s from the single Data Source for the given cigar.
+
 #### Extractor
 
 
@@ -149,6 +155,7 @@ Requirements:
 - Expects the arguments provided from command line:
   - `kind`: component name, required, type:string, enum:extractor|api|merger.
   - `name`: system name, required, type:string, enum:{{sourceName}}|api|merger.
+  - `gitSha`: version of the app, the SHA of its git commit, used for the logs and the database, required, type:string.
   - `httpBackoffMaxRetries`: max number of http retries, type:i8, optional, default: 10.
   - `httpBackoffDelayMsInitial`: initial backoff delay in ms for the http retry, optional, type:i16, default: 100.
   - `httpBackoffDelayMsMax`: backoff delay max in ms for the http retry, optional, type:i16, ignore if not provided.
@@ -171,7 +178,7 @@ Requirements:
   - an unknown argument or key, or a repeated one;
   - a value of the wrong type, including json `null`;
   - a value out of range: a negative `httpBackoff*` number, `ccLimit` of 0, a blank string, or a `name` with a path separator, which would move the default `dbPath` out of the current directory.
-- Outputs the `Config` with arguments set using the arguments. This object is used by the component that uses the `cli` adapter. The `httpBackoff*` arguments are given as the configuration of the `http` adapter, and `kind`, `name`, `runID`, `logLevel` and `logPath` as the one of the `logging` adapter.
+- Outputs the `Config` with arguments set using the arguments. This object is used by the component that uses the `cli` adapter. The `httpBackoff*` arguments are given as the configuration of the `http` adapter, and `kind`, `name`, `gitSha`, `runID`, `logLevel` and `logPath` as the one of the `logging` adapter.
 - Returns the errors, and the text of `--help`, to the component, and does not exit the process.
 - Leaves out:
   - whether the `name` of an extractor is a source of [sources.yaml](sources.yaml);
@@ -243,6 +250,7 @@ Requirements:
 - Requires the arguments:
   - `kind`: component name, required, type:string, enum:extractor|api|merger.
   - `name`: system name, required, type:string, enum:{{sourceName}}|api|merger. It is `api` for the `kind` `api`, `merger` for `merger`, and the name of a source for `extractor`.
+  - `gitSha`: version of the app, the SHA of its git commit, required, type:string
   - `runID`: the ID of the execution, required, type:string
   - `level`: which messages to report, optional, type:string, enum:INFO|DEBUG|ERROR, default:INFO.
     - `INFO`: log all messages;
@@ -265,6 +273,7 @@ Requirements:
   - `timestamp`: the time of the call, RFC 3339 text in UTC with milliseconds, e.g. `2026-12-31T20:15:04.123Z`.
   - `kind`
   - `name`
+  - `gitSha`
   - `runID`
   - `level`
   - `msg`
@@ -276,6 +285,7 @@ Tests:
 - Verify `logging` init failure if `level` does not correspond to the enum.
 - Verify `logging` init failure if `kind` does not correspond to the enum, `name` does not fit `kind`, or `logPath` cannot be opened.
 - Verify which messages every `level` reports, and to which output.
+- Verify that every line has the `gitSha` and the `runID`, at every level.
 - Verify the `timestamp` with an injected time source.
 - Verify that the file at `logPath` is appended to, and that its missing directories are created.
 - Verify that a line that cannot be written is reported, and does not stop the caller.
@@ -289,6 +299,7 @@ Requirements:
 - Requires the arguments:
   - `path`: where to store the relate `.rl` file in the filesystem, required, type:string. The extension `.rl` is required, `:memory:` keeps the data in memory only.
   - `runID`: the ID of the execution, required, type:string. It matches the `runID` of the `logging` component.
+  - `gitSha`: version of the app, the SHA of its git commit, required, type:string. It matches the `gitSha` of the `logging` component.
 - Opens the database at `path`, and creates it if it does not exist.
 - Defines the `Client` with the methods:
   - `Write`: takes the array of `Graph` object to store, and returns the error/exception only.
@@ -316,7 +327,7 @@ Requirements:
   - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`. The exact duplicates of a `Fact` count as one.
   - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type` and `idf`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The input is rejected if the caller provides `idf`.
-- `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates edges. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. Every update is recorded with all previous properties of the node, also if only `lastCheckedAt` of `Price` changed. The created edges are not: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
+- `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates edges. `createdAt` and `gitSha` are set when the `Commit` is created. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. Every update is recorded with all previous properties of the node, also if only `lastCheckedAt` of `Price` changed. The created edges are not: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
 - `Write` is idempotent: repeating the call with the same input changes nothing and adds no `Commit` records.
 - `Write` stores all graphs of the array in a single transaction: if it fails, the graph is left intact. The exception is a failure to write the file itself, e.g., on a full disk: the call may be stored as a whole, never partially.
 
@@ -344,9 +355,10 @@ Tests:
 - Verify that the unchanged price updates `lastCheckedAt` of the existing `Price`, that the changed price creates a new `Price` next to the existing ones, and that the price returning to an earlier value updates the `Price` with that value, use the in-memory database.
 - Verify that the graph is left intact if a single `Graph` of the array is invalid, use the in-memory database.
 - Verify that `Read` returns the graphs stored by `Write` given various inputs, use the in-memory database.
-- Verify that every created and updated node is linked to the `Commit` node with `idf` equal to `runID`, and that no `edgeCreated` is recorded, use the in-memory database.
+- Verify that every created and updated node is linked to the `Commit` node with `idf` equal to `runID` and the `gitSha` of its run, also after two runs with different `gitSha`, and that no `edgeCreated` is recorded, use the in-memory database.
 - Verify that `Write` of the new edges between the stored nodes creates the edges and the `Commit` node, use the in-memory database.
 - Verify that the repeated `Write` with the same input changes nothing, use the in-memory database.
+- Verify that `Write` of the unchanged data in another run creates no node except the `Commit`, use the in-memory database.
 - Verify unhappy path of `Write` and `Read` returning the non-empty error, and the failed `Write` leaving the graph intact, use the in-memory database.
 
 #### repoRecommendations
@@ -385,10 +397,8 @@ The model defined the knowledge graph around the cigar experience.
 Nodes:
   # where the data are coming from
   Fact:
-    uuid: uuidV7
     url: string, url
     createdAt: Unix epoch, int64
-    gitSha: string, git state SHA that corresponds to the app that generated this data entry
   # cigar's name, e.g., No. 2
   CigarName:
     v: string
@@ -577,7 +587,8 @@ Edges:
 - The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.
 - The graph contains the system node `Commit` with the properties:
-  - `idf`: string, provided by the system that mutates the database state, and corresponds to a run ID, e.g., data extraction run, or data aggregation run ID.
+  - `idf`: string, the `runID` as is, provided by the system that mutates the database state, e.g., data extraction run, or data aggregation run ID.
+  - `gitSha`: string, git state SHA that corresponds to the app that mutates the database state.
   - `createdAt`: int64, creation timestamp as Unix epoch in seconds.
 - The graph contains the following system edges that connect the system node `Commit` with the knowledge graph nodes:
   - `nodeCreated`: indicates that a knowledge graph's node was created.

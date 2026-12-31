@@ -87,6 +87,8 @@ pub struct Config {
     pub kind: Kind,
     /// `name`: the name of the source of an extractor, or `api`, or `merger`.
     pub name: String,
+    /// `gitSha`: the version of the app, for the logs and the database.
+    pub git_sha: String,
     /// `runID`: the ID of the execution, for the logs and the database.
     pub run_id: String,
     /// `ccLimit`: the max number of concurrent requests of an extractor.
@@ -137,6 +139,7 @@ impl Config {
         adapter_logging::Config {
             kind: self.kind.as_str().to_owned(),
             name: self.name.clone(),
+            git_sha: self.git_sha.clone(),
             run_id: self.run_id.clone(),
             level: self.log_level.map(|level| level.as_str().to_owned()),
             log_path: self.log_path.clone(),
@@ -175,6 +178,9 @@ impl Config {
     fn new(arguments: Arguments, new_run_id: impl FnOnce() -> String) -> Result<Self, Error> {
         let kind = arguments.kind.ok_or(Error::Missing { argument: "kind" })?;
         let name = arguments.name.ok_or(Error::Missing { argument: "name" })?;
+        let git_sha = arguments
+            .git_sha
+            .ok_or(Error::Missing { argument: "gitSha" })?;
         if !kind.allows(&name) {
             return Err(Error::KindName { kind, name });
         }
@@ -195,6 +201,7 @@ impl Config {
 
         Ok(Self {
             kind,
+            git_sha,
             run_id: arguments.run_id.unwrap_or_else(new_run_id),
             cc_limit: arguments.cc_limit.unwrap_or(DEFAULT_CC_LIMIT),
             db_path: arguments.db_path.unwrap_or_else(|| format!("{name}.rl")),
@@ -220,7 +227,12 @@ mod tests {
 
     use super::*;
 
-    const ARGS: [&str; 3] = ["extractor", "--kind=extractor", "--name=cigarfinder"];
+    const ARGS: [&str; 4] = [
+        "extractor",
+        "--kind=extractor",
+        "--name=cigarfinder",
+        "--gitSha=e19b57c",
+    ];
 
     #[test]
     fn takes_the_default_run_id_from_the_injected_source() {

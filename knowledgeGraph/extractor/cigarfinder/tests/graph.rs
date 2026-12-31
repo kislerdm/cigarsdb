@@ -4,21 +4,16 @@
 
 use std::fmt::Write as _;
 
-use adapter_repo_graph::{Graph, Node, ValidationError, Value, validate};
+use adapter_repo_graph::{Graph, Node, Value, validate};
 use extractor_cigarfinder::{
     Conversion, NoGraph, Product, Specifications, Stamp, UnreadValue, parse_page, to_graph,
 };
-use uuid::Uuid;
 
 const PAGE: &[u8] = include_bytes!("fixtures/products.json");
 
-const UUID: &str = "019b7a2c-5d1e-7c3a-9f00-0123456789ab";
-
 fn stamp() -> Stamp {
     Stamp {
-        uuid: Uuid::parse_str(UUID).unwrap(),
         created_at: 1_798_700_000,
-        git_sha: "c208419".to_owned(),
     }
 }
 
@@ -199,10 +194,8 @@ fn converts_the_fact() {
     assert_eq!(
         graph.nodes[0],
         Node::new("Fact")
-            .with("uuid", UUID)
             .with("url", "https://cigarfinder.com/api/v1/products/512925")
             .with("createdAt", 1_798_700_000_i64)
-            .with("gitSha", "c208419")
     );
 }
 
@@ -910,19 +903,6 @@ fn gives_no_graph_without_attributes() {
     };
 
     assert_eq!(to_graph(&product, &stamp()), Err(NoGraph::NoAttributes));
-}
-
-#[test]
-fn gives_no_graph_that_breaks_the_data_model() {
-    let stamp = Stamp {
-        uuid: Uuid::nil(),
-        ..stamp()
-    };
-
-    assert!(matches!(
-        to_graph(&cigar(), &stamp),
-        Err(NoGraph::Invalid(ValidationError::Node { .. }))
-    ));
 }
 
 #[test]

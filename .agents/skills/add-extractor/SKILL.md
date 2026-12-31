@@ -26,7 +26,6 @@ The same id names the output file `<source>.rl` and the S3 key in the README.
 ```
 knowledgeGraph/extractor/<source>/
 ├── Cargo.toml          package extractor_<source>, [lints] workspace = true
-├── build.rs            sets GIT_SHA for Fact.gitSha, fails without git
 ├── src/
 │   ├── main.rs         only wires: arguments, logger, client, database, run, exit status
 │   ├── lib.rs          exports the parsing, the conversion and run
@@ -47,7 +46,7 @@ knowledgeGraph/extractor/<source>/
 - Use `adapter_http` for every request, with `Client::fetch` for a page: it owns retries, back-off and the default User-Agent. Do not create another HTTP client. It returns a response of a status that is not retried, e.g. 404: check the status.
 - `adapter_http` has **no delay between requests**: the extractor keeps the server from being hit without a break. `cigarfinder` fetches batches of `ccLimit` concurrent requests and waits 1 s on the `Timer` after each.
 - Use `adapter_repo_graph` for every write: `write` blocks, call it in `tokio::task::spawn_blocking`. Do not write Cypher in an extractor; if a needed operation is missing, add it to `adapter_repo_graph` following the `neo4j` skill.
-- Use `adapter_cli` to parse the arguments, so that every extractor is run the same way. It only returns the `Config`, or an error, also for `--help`: `main.rs` prints, checks `kind` and `name`, builds the logger (`adapter_logging`, `Config::logging`) and sets the exit status. Open the database before the first request. Do not parse arguments in the extractor.
+- Use `adapter_cli` to parse the arguments, so that every extractor is run the same way. It only returns the `Config`, or an error, also for `--help`: `main.rs` prints, checks `kind` and `name`, builds the logger (`adapter_logging`, `Config::logging`) and sets the exit status. Open the database, with the `runID` and the `gitSha` of the `Config`, before the first request. Do not parse arguments in the extractor.
 - Log the start and the end with counts, each batch, failed pages with their url, and everything that is left out. No response bodies: cut quoted texts short, and limit lists of values, which can differ in every record.
 - A failed page does not stop the run, but the run ends with an error, also if nothing could be stored. A failed batch of several pages, two failed batches in a row, or a failed write stops it.
 - Records move to later pages while a run lasts: a page of known records does not mean that the paging is broken. An empty page is the end of the listing only if its `count` says so, otherwise it is a failed page.
@@ -55,7 +54,7 @@ knowledgeGraph/extractor/<source>/
 
 ## Mapping to the graph
 
-- Follow the README data model exactly. Each scraped page produces one `Fact` (`uuid` v7, `url`, `createdAt`, `gitSha`) linked to value nodes by the listed edge types.
+- Follow the README data model exactly. Each scraped page produces one `Fact` (`url`, `createdAt`) linked to value nodes by the listed edge types.
 - **Always preserve the original values.** Write texts exactly as the source has them: no synonyms, no change of case, nothing cut off or rephrased. Only these conversions are allowed:
   - a text that holds a number becomes the number, e.g. ring gauge `"50"` → `50`;
   - a text that lists several flavours is split into one node per item;
@@ -66,7 +65,7 @@ knowledgeGraph/extractor/<source>/
 - Code for these conversions that several extractors need belongs in an adapter crate, not in the extractor.
 - A missing attribute means no edge. Never write empty strings, `"N/A"` or guessed values.
 - One `Write` must not contain two nodes with the same type and `idf` but different properties, e.g. two `Fact` nodes with the same `url`: the whole call is rejected. Remove the duplicates of an item before the call.
-- `Write` is idempotent: repeating it with the same graphs changes nothing. A new run on unchanged pages adds no nodes except its `Commit`: it updates the properties of the run, i.e. `uuid`, `createdAt` and `gitSha` of `Fact` and `lastCheckedAt` of `Price`, and a property that is not written is removed from the stored node. Attributes that disappeared are handled with the `had_` rename, and every mutation is tied to the run's `Commit` node.
+- `Write` is idempotent: repeating it with the same graphs changes nothing. A new run on unchanged pages adds no nodes except its `Commit`: it updates the times, i.e. `createdAt` of `Fact` and `lastCheckedAt` of `Price`, and a property that is not written is removed from the stored node. Attributes that disappeared are handled with the `had_` rename, and every mutation is tied to the run's `Commit` node.
 - If the source has data that the model cannot hold, stop and propose a README model change to the user.
 
 ## Tests (write first)
