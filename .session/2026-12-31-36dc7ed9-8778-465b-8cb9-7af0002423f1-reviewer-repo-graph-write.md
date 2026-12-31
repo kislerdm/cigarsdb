@@ -1,0 +1,14 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-fable-5-2 (reading), claude-opus-5-6 (review and fixes)
+- level: xhigh
+- summary:
+  - task `adapters`, reviewed step 2 (`63740dcaa`): `write` is atomic, idempotent, and keeps every previous state. The step does not have to be redone. Remaining steps: 3. `logging`; 4. `cli`; 5. `http`.
+  - changed by the user's decisions: `edgeCreated` is not recorded in the source databases, a run that only creates edges still merges its `Commit`; `relate` is built with `parquet`.
+  - fixed: the time of a call grew quadratically with the nodes it creates: 4800 graphs in one call took 18.9 s, now 2.6 s. Write the pattern of a `MERGE` of an edge from the node with fewer edges, the query plan does not show the difference.
+  - fixed: the tests did not notice a split transaction, an ignored poisoned lock, or a missing constraint. Check new tests by breaking the code on purpose.
+  - verified by experiments: `kill -9` at random moments loses no acknowledged call and stores none partially; a second process gets `OpenError::Locked`; a run without changes leaves the bytes of the file as they are.
+  - pitfall: after a failed write of the file, e.g. on a full disk, the client rejects all further calls. Stop, open it again and repeat the call.
+  - pitfall: the codec is chosen when a database is created. A JSON database opens with `parquet` too, but stays JSON; a build without `parquet` refuses a Parquet one with `OpenError::Storage`.
+  - pitfall: an `idf` longer than about 8 kB, e.g. a very long url, fails the whole call with `WriteError::Storage`, which names the index, not the node.
+  - pitfall: `CHANGELOG.md` is merged by `union`: a rebase after editing an existing line keeps the old one as well. Compare it with `origin/master` before the push.

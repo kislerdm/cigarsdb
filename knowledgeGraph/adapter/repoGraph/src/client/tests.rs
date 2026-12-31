@@ -240,6 +240,53 @@ fn creates_the_database_and_preserves_the_existing_data() {
 }
 
 #[test]
+fn values_and_previous_states_survive_reopening() {
+    let texts = [
+        "",
+        " ",
+        "null",
+        "1",
+        "1.0",
+        "\0\n\"\\",
+        "e\u{301}",
+        "\u{1f6ac}",
+    ];
+    let floats = [50.0, 0.1 + 0.2, 1e300, 5e-324, -1.5];
+    let ints = [50, i64::MIN, i64::MAX];
+    let length = |v| (EdgeType::Shape, Node::new(NodeType::Length).with("mm", v));
+    let gauge = |v| (EdgeType::Shape, Node::new(NodeType::RingGauge).with("v", v));
+    let input = |info: Option<&str>, text: &str| {
+        let ends = texts.map(name).into_iter();
+        let text = Node::new(NodeType::Description).with("v", text);
+        let changed = [(EdgeType::Media, image(info)), (EdgeType::TextInfo, text)];
+        let numbers = floats.map(length).into_iter().chain(ints.map(gauge));
+        [fact_with(URL, ends.chain(numbers).chain(changed))]
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.rl");
+    let path = path.to_str().unwrap();
+
+    let client = open(path, RUN);
+    client.write(&input(None, "first")).unwrap();
+    client.write(&input(Some("front"), "second")).unwrap();
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 2);
+    let before = dump(&client);
+    drop(client);
+
+    // The codec is chosen once, when the database is created: JSON takes several times more space.
+    let file = std::fs::read(path).unwrap();
+    assert!(
+        file.windows(4).any(|v| v == b"PAR1"),
+        "not stored as Parquet"
+    );
+
+    let client = open(path, "run-2");
+    assert_eq!(dump(&client), before);
+    client.write(&input(Some("front"), "second")).unwrap();
+    assert_eq!(dump(&client), before);
+}
+
+#[test]
 fn writes_every_edge_with_its_nodes() {
     for &(from, edge_type, ends) in EDGES {
         for &to in ends {
