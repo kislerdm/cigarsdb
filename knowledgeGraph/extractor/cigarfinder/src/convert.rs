@@ -1,9 +1,10 @@
 //! The conversion of a [`Product`] to a graph of the data model.
 
 use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, validate};
+use adapter_values::{Tobacco, is_placeholder};
 
 use crate::page::Product;
-use crate::values::{self, is_placeholder};
+use crate::values;
 
 /// The address of a product at the API, without its `id`.
 const PRODUCT_URL: &str = "https://cigarfinder.com/api/v1/products/";
@@ -241,7 +242,7 @@ impl Builder {
                 ("ring", &product.ring),
                 ("specifications.ring", &specifications.ring),
             ],
-            values::ring_gauge,
+            adapter_values::ring_gauge,
         );
         if let Some(ring) = ring {
             self.add(
@@ -252,16 +253,16 @@ impl Builder {
 
         let unit = ("specifications.length_unit", &specifications.length_unit);
         let per_unit = if stated(&unit).is_some() {
-            self.read(&[unit], values::millimetres_per)
+            self.read(&[unit], adapter_values::millimetres_per)
         } else {
-            Some(values::INCH)
+            Some(adapter_values::INCH)
         };
         let millimetres = self.read(
             &[
                 ("length", &product.length),
                 ("specifications.length", &specifications.length),
             ],
-            |length| values::millimetres(length, per_unit?),
+            |length| adapter_values::millimetres(length, per_unit?),
         );
         if let Some(millimetres) = millimetres {
             self.add(
@@ -294,8 +295,8 @@ impl Builder {
         );
     }
 
-    /// Wrapper, binder and filler: the countries if the text names nothing else, otherwise the
-    /// whole text as one leaf type, and the countries that it names.
+    /// Wrapper, binder and filler: the leaf type and the countries that
+    /// [`adapter_values::tobacco`] reads from the text.
     fn tobaccos(&mut self, product: &Product) {
         let specifications = &product.specifications;
         let wrapper = [
@@ -316,10 +317,13 @@ impl Builder {
             let Some(text) = self.read(fields, Some) else {
                 continue;
             };
-            let countries = values::countries(text).unwrap_or_else(|| {
-                self.add_value(edge_type, NodeType::CigarTobaccoLeafType, text);
-                values::named_countries(text)
-            });
+            let Tobacco {
+                leaf_type,
+                countries,
+            } = adapter_values::tobacco(text);
+            if let Some(leaf_type) = leaf_type {
+                self.add_value(edge_type, NodeType::CigarTobaccoLeafType, leaf_type);
+            }
             for country in countries {
                 self.add_value(edge_type, NodeType::Country, country);
             }

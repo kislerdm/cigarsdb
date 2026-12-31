@@ -15,6 +15,7 @@ adapter_cli = { path = "adapter/cli" }
 adapter_http = { path = "adapter/http" }
 adapter_logging = { path = "adapter/logging" }
 adapter_repo_graph = { path = "adapter/repoGraph" }
+adapter_values = { path = "adapter/values" }
 
 async-trait = "0.1.95"
 bytes = "1.12.2"

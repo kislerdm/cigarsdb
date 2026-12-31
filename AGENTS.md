@@ -36,7 +36,8 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 │   │   ├── logging/           crate adapter_logging: structured jsonl logging
 │   │   ├── repoGraph/         crate adapter_repo_graph: graph client on the `relate` crate (.rl stores)
 │   │   ├── repoRecommendation/ crate adapter_repo_recommendation: Postgres 19 client for user requests and feedback
-│   │   └── cli/               crate adapter_cli: common command-line interface every extractor runs through
+│   │   ├── cli/               crate adapter_cli: common command-line interface every extractor runs through
+│   │   └── values/            crate adapter_values: conversions of source values that several extractors need
 │   ├── extractor/<source>/    one binary crate per source in sources.yaml (extractor_<source>)
 │   ├── merger/                crate merger: AWS Lambda merging one source .rl into the vault
 │   └── api/                   crate api: AWS Lambda serving HTML, JSON and MCP

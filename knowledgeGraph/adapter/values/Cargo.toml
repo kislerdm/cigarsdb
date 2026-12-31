@@ -1,0 +1,12 @@
+[package]
+name = "adapter_values"
+description = "Conversions of the values of the data sources that several extractors need"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
