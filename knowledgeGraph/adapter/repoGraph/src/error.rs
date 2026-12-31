@@ -1,4 +1,7 @@
 //! Typed errors.
+//!
+//! The failures of the database are reported as text: neither its types nor the query text are
+//! exposed.
 
 use crate::graph::Value;
 use crate::model::{EdgeType, NodeType, PropertyType};
@@ -87,5 +90,30 @@ pub enum EdgeError {
         from: NodeType,
         edge_type: EdgeType,
         to: NodeType,
+    },
+}
+
+/// Why the database cannot be opened.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum OpenError {
+    #[error("the required argument `{argument}` is not provided")]
+    MissingArgument { argument: &'static str },
+    #[error("`{path}` is not a path to an `.rl` file")]
+    NotRlFile { path: String },
+    #[error("the database `{path}` is in use by another writer")]
+    Locked { path: String },
+    #[error("cannot open the database `{path}`: {reason}")]
+    Storage { path: String, reason: String },
+}
+
+/// Why the graphs are not written. The stored graph is left intact in all cases.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum WriteError {
+    #[error(transparent)]
+    Invalid(#[from] ValidationError),
+    #[error("cannot {operation}: {reason}")]
+    Storage {
+        operation: &'static str,
+        reason: String,
     },
 }

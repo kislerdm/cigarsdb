@@ -237,7 +237,7 @@ The component is defined in `../knowledgeGraph/adapter/repoGraph`.
 
 Requirements:
 - Requires the arguments:
-  - `path`: where to store the relate `.rl` file in the filesystem, required, type:string.
+  - `path`: where to store the relate `.rl` file in the filesystem, required, type:string. The extension `.rl` is required, `:memory:` keeps the data in memory only.
   - `runID`: the ID of the execution, required, type:string. It matches the `runID` of the `logging` component.
 - Opens the database at `path`, and creates it if it does not exist.
 - Defines the `Client` with the methods:
@@ -254,6 +254,7 @@ Requirements:
   - `from`: zero-based index of the start node in the `nodes` array of the same `Graph` object, required, type:int.
   - `to`: zero-based index of the end node in the `nodes` array of the same `Graph`, required, type:int.
 - Defines the type `Filter`: TODO.
+- The `Client` is synchronous and can be shared between threads: the concurrent calls are executed one after another. Async callers run it on a blocking thread.
 - The callers never see the query text.
 - `Write` requires every `Graph` to contain both `nodes` and `edges`, neither can be empty.
 - `Write` enforces the [Data Model](#the-knowledge-graph): it validates the whole input before the graph is mutated, and returns the error that identifies the invalid node, or edge. The input is valid if:
@@ -288,6 +289,7 @@ Tests:
 - Verify the `idf` value of every node type, use the in-memory database.
 - Verify that the nodes with the same `idf` are merged into one, and that the merged `Fact` keeps its original `uuid`, `createdAt` and `gitSha`, use the in-memory database.
 - Verify that the changed `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated, and that the previous properties are preserved in `nodeUpdated`, use the in-memory database.
+- Verify that `Image` and `Video` written without `info` keep the stored `info`, use the in-memory database.
 - Verify that the graph is left intact if a single `Graph` of the array is invalid, use the in-memory database.
 - Verify that `Read` returns the graphs stored by `Write` given various inputs, use the in-memory database.
 - Verify that every mutation is linked to the `Commit` node with `idf` equal to `runID`, use the in-memory database.
@@ -513,7 +515,8 @@ Edges:
   - `idf` of the system node `Commit` is the run ID.
   - When a node is merged into the existing node with the same `idf`:
     - `Fact` keeps its original `uuid`, `createdAt` and `gitSha`.
-    - `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated if they changed. The previous properties are preserved in the system edge `nodeUpdated`.
+    - `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated if they changed. The previous properties are preserved in the system edge `nodeUpdated`, one edge per update.
+    - `Image` and `Video` written without `info` keep the stored `info`.
   - `url` of a `Fact` is unique per item: if a page describes several cigars, the extractor adds a `#fragment` to the `url`.
   - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review` and `Description` is connected to exactly one `Fact`.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
@@ -521,12 +524,12 @@ Edges:
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.
 - The graph contains the system node `Commit` with the properties:
   - `idf`: string, provided by the system that mutates the database state, and corresponds to a run ID, e.g., data extraction run, or data aggregation run ID.
-  - `createdAt`: int64, creation timestamp as Unix epoch.
+  - `createdAt`: int64, creation timestamp as Unix epoch in seconds.
 - The graph contains the following system edges that connect the system node `Commit` with the knowledge graph nodes:
   - `nodeCreated`: indicates that a knowledge graph's node was created.
   - `nodeDeleted`: indicates that a knowledge graph's node was deleted.
   - `nodeUpdated`: indicates that a knowledge graph node's properties were modified. It keeps all the properties of the node before its mutation to allow rollback.
-  - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge.
+  - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge, once per `Commit` and node.
   - `edgeDeleted`: indicates that an edge between two knowledge graph's nodes was deleted. It connects the `Commit` node with the star and end nodes of the deleted edge.
 
 ### Users Feedback

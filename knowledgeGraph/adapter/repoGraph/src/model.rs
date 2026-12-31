@@ -143,7 +143,8 @@ impl fmt::Display for PropertyType {
 /// The property that identifies a node, calculated by the client.
 pub(crate) const IDF: &str = "idf";
 
-const SYSTEM_NODE: &str = "Commit";
+/// The system node that every mutation is recorded against.
+pub(crate) const COMMIT: &str = "Commit";
 const SYSTEM_EDGES: [&str; 5] = [
     "nodeCreated",
     "nodeDeleted",
@@ -154,7 +155,7 @@ const SYSTEM_EDGES: [&str; 5] = [
 const DELETED_EDGE_PREFIX: &str = "had_";
 
 pub(crate) fn is_system_node(node_type: &str) -> bool {
-    node_type == SYSTEM_NODE
+    node_type == COMMIT
 }
 
 pub(crate) fn is_system_edge(edge_type: &str) -> bool {

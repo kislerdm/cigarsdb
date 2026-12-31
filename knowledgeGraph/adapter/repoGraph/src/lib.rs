@@ -5,7 +5,7 @@
 //! text:
 //!
 //! ```
-//! use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, validate};
+//! use adapter_repo_graph::{Client, EdgeType, Graph, GraphRepository, Node, NodeType};
 //!
 //! let mut graph = Graph::default();
 //! let fact = graph.add_node(
@@ -20,16 +20,24 @@
 //! graph.add_edge(EdgeType::Shape, fact, gauge);
 //! graph.add_edge(EdgeType::Shape, fact, pressed);
 //!
-//! validate(&[graph])?;
-//! # Ok::<(), adapter_repo_graph::ValidationError>(())
+//! let client = Client::open(":memory:", "run-1")?;
+//! client.write(&[graph])?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! The client is synchronous and blocks the thread: async callers share it as `Arc<Client>` and
+//! call it in `tokio::task::spawn_blocking`.
 
+mod client;
 mod error;
+#[cfg(test)]
+mod fixtures;
 mod graph;
 mod model;
 mod validate;
 
-pub use error::{EdgeError, GraphError, NodeError, ValidationError};
+pub use client::{Client, GraphRepository};
+pub use error::{EdgeError, GraphError, NodeError, OpenError, ValidationError, WriteError};
 pub use graph::{Edge, Graph, Node, Value};
 pub use model::{EdgeType, NodeType, PropertyType, UnknownType};
 pub use validate::validate;
