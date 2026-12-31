@@ -1,1 +1,1 @@
-cigarfinder API returns all records in a single request. Its live response is fetched once and stored as the fixture.
+cigarfinder API is paged: 15 of 108062 records per response. A single saved page, stored unmodified, is the fixture.

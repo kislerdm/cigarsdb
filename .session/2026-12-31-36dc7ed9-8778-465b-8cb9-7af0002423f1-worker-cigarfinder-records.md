@@ -2,4 +2,10 @@
 - cost: unknown
 - model: claude-sonnet
 - level: high
-- summary: task `extractor`, step 1 (fixture and typed records) is BLOCKED; no code or fixture committed. One GET of https://cigarfinder.com/api/v1/products/ returned 200 JSON, 43810 bytes, 15 products with `count: 108062`: it does not return all records at once, contrary to `.decisions/2026-12-31-cigarfinder-fixture.md`. Paging parameters were not probed. Pitfalls: accessories are mixed in (`category_id` 8); `specifications` keys differ per seller; top-level `ring`, `length`, `country`, `wrapper` are often null while `specifications` has them; prices are integers, apparently cents, without currency. Remaining: steps 1, 2 (graphs), 3 (fetch, write, wire).
+- summary:
+  - task `extractor`, completed step 1: the fixture `tests/fixtures/products.json` and `parse_page` in `src/page.rs`, without adapters.
+  - remaining steps: 2. convert `Product` to `adapter_repo_graph` graphs; 3. fetch in batches, write, wire the binary, end-to-end tests.
+  - `parse_page` returns `Page { count, products, rejected }`: step 3 has to log `rejected`. All fields are optional, the values are as sent, a blank text is `None`.
+  - step 2: top-level `ring`, `length`, `country`, `wrapper` are often absent while `specifications` has them; sellers use `fillers`/`filler`, `origin`/`country`. `price` is apparently cents, without currency. `refreshed_at` is RFC 3339 text.
+  - step 2: accessories (`category_id` 8) are mixed in and carry `shape`; the only `rating`s of the fixture are theirs.
+  - open for step 3: the paging query parameters were never verified; the response names neither page nor page size.
