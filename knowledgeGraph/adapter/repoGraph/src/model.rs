@@ -143,7 +143,7 @@ impl fmt::Display for PropertyType {
 /// The property that identifies a node, calculated by the client.
 pub(crate) const IDF: &str = "idf";
 
-/// The system node that every mutation is recorded against.
+/// The system node of an execution that changed the graph.
 pub(crate) const COMMIT: &str = "Commit";
 const SYSTEM_EDGES: [&str; 5] = [
     "nodeCreated",

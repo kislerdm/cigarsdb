@@ -1,1 +1,1 @@
-`Commit` has one `edgeCreated` edge per node, not per created edge: it is merged, which keeps the graph small.
+`edgeCreated` is not recorded in the individual source databases, which keeps them small. Edges are dated by their `identifier`.

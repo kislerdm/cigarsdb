@@ -3,7 +3,9 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use relate::PlanNode;
@@ -34,7 +36,7 @@ fn next_run(mut client: Client, run_id: &str) -> Client {
 }
 
 fn rows(client: &Client, query: &str) -> Vec<Vec<DbValue>> {
-    let mut store = client.store.lock().unwrap();
+    let mut store = client.store.lock().unwrap_or_else(PoisonError::into_inner);
     store.connection.query(query).unwrap().rows
 }
 
@@ -66,6 +68,19 @@ fn dump(client: &Client) -> Vec<String> {
         .collect();
     dump.sort();
     dump
+}
+
+/// The data without what differs between two clients: the commits and the identifiers.
+fn data(client: &Client) -> Vec<String> {
+    let nodes = "MATCH (n) WHERE NOT n:Commit RETURN labels(n), properties(n)";
+    let edges = "MATCH (a)-[r]->(b) WHERE NOT a:Commit RETURN a.idf, type(r), b.idf";
+    let mut data: Vec<_> = [nodes, edges]
+        .iter()
+        .flat_map(|query| rows(client, query))
+        .map(|row| format!("{row:?}"))
+        .collect();
+    data.sort();
+    data
 }
 
 /// The first column of the rows.
@@ -131,6 +146,31 @@ fn full_input() -> Vec<Graph> {
             ends.iter().map(move |&to| graph(from, edge_type, to).0)
         })
         .collect()
+}
+
+/// The same graph with its nodes and edges in the reverse order.
+fn reversed(graph: &Graph) -> Graph {
+    let last = graph.nodes.len() - 1;
+    let edges = graph.edges.iter().rev();
+    Graph {
+        nodes: graph.nodes.iter().rev().cloned().collect(),
+        edges: edges
+            .map(|e| Edge::new(e.r#type.clone(), last - e.from, last - e.to))
+            .collect(),
+    }
+}
+
+/// All nodes and edges in a single graph. The nodes are repeated.
+fn joined(graphs: &[Graph]) -> Graph {
+    let mut joined = Graph::default();
+    for graph in graphs {
+        let first = joined.nodes.len();
+        joined.nodes.extend(graph.nodes.iter().cloned());
+        for edge in &graph.edges {
+            joined.add_edge(edge.r#type.clone(), first + edge.from, first + edge.to);
+        }
+    }
+    joined
 }
 
 #[test]
@@ -211,9 +251,8 @@ fn writes_every_edge_with_its_nodes() {
                 let node_type = node.r#type.parse().unwrap();
                 assert_eq!(stored(&client, node_type), [expected(node, idf)]);
             }
-            let edges = "WHERE type(r) <> 'nodeCreated' AND type(r) <> 'edgeCreated'";
             assert_eq!(
-                count(&client, &format!("()-[r]->() {edges}")),
+                count(&client, "()-[r]->() WHERE type(r) <> 'nodeCreated'"),
                 i64::try_from(graph.edges.len()).unwrap()
             );
             assert_eq!(
@@ -383,6 +422,30 @@ fn changed_text_and_info_are_updated() {
 }
 
 #[test]
+fn every_node_updated_in_one_call_keeps_its_own_previous_state() {
+    let input = |version: &str| {
+        ["a", "b", "c"].map(|v| {
+            let text = Node::new(NodeType::Description).with("v", format!("{v} {version}"));
+            fact_with(&format!("https://x.com/{v}"), [(EdgeType::TextInfo, text)])
+        })
+    };
+    let client = client();
+    client.write(&input("old")).unwrap();
+    client.write(&input("new")).unwrap();
+    assert_eq!(
+        texts(
+            &client,
+            "MATCH (:Commit)-[r:nodeUpdated]->(n) RETURN r.idf, r.v, n.v ORDER BY n.idf"
+        ),
+        ["a", "b", "c"].map(|v| [
+            format!("Descriptionhttps://x.com/{v}"),
+            format!("{v} old"),
+            format!("{v} new"),
+        ])
+    );
+}
+
+#[test]
 fn info_is_kept_if_it_is_not_provided() {
     let input = |info| [fact_with(URL, [(EdgeType::Media, image(info))])];
     let idf = format!("Image{IMAGE_URL}");
@@ -404,7 +467,7 @@ fn info_is_kept_if_it_is_not_provided() {
 }
 
 #[test]
-fn mutations_are_linked_to_the_commit() {
+fn created_nodes_are_linked_to_the_commit() {
     let ends =
         "MATCH (c:Commit)-[r]->(n) RETURN c.idf, type(r), n.idf ORDER BY c.idf, type(r), n.idf";
     let link = |run: &str, edge: &str, idf: &str| [run, edge, idf].map(str::to_owned).to_vec();
@@ -415,9 +478,6 @@ fn mutations_are_linked_to_the_commit() {
         .write(&[fact_with(URL, [name("1"), name("2")])])
         .unwrap();
     let first = [
-        link(RUN, "edgeCreated", "CigarName1"),
-        link(RUN, "edgeCreated", "CigarName2"),
-        link(RUN, "edgeCreated", &fact),
         link(RUN, "nodeCreated", "CigarName1"),
         link(RUN, "nodeCreated", "CigarName2"),
         link(RUN, "nodeCreated", &fact),
@@ -436,13 +496,44 @@ fn mutations_are_linked_to_the_commit() {
     client
         .write(&[fact_with(URL, [name("1"), name("3")])])
         .unwrap();
-    let second = [
-        link("run-2", "edgeCreated", "CigarName3"),
-        link("run-2", "edgeCreated", &fact),
-        link("run-2", "nodeCreated", "CigarName3"),
-    ];
+    let second = [link("run-2", "nodeCreated", "CigarName3")];
     assert_eq!(texts(&client, ends), [&first[..], &second[..]].concat());
     assert_eq!(stored_commits(&client).len(), 2);
+}
+
+#[test]
+fn new_edges_between_stored_nodes_create_the_commit_only() {
+    const OTHER_URL: &str = "https://x.com/2";
+    let client = client();
+    client
+        .write(&[
+            fact_with(URL, [name("1")]),
+            fact_with(OTHER_URL, [name("2")]),
+        ])
+        .unwrap();
+    let nodes = count(&client, "(n)");
+
+    let client = next_run(client, "run-2");
+    client.write(&[fact_with(URL, [name("2")])]).unwrap();
+    assert_eq!(
+        texts(
+            &client,
+            "MATCH (a:Fact)-[r:id]->(b:CigarName) RETURN a.idf, b.idf ORDER BY a.idf, b.idf"
+        ),
+        [(URL, "1"), (URL, "2"), (OTHER_URL, "2")]
+            .map(|(url, v)| [format!("Fact{url}"), format!("CigarName{v}")])
+    );
+    // The run is visible, and nothing is recorded against it.
+    assert_eq!(count(&client, "(n)"), nodes + 1);
+    assert_eq!(count(&client, "(:Commit {idf: 'run-2'})"), 1);
+    assert_eq!(count(&client, "(:Commit {idf: 'run-2'})-[]->()"), 0);
+}
+
+#[test]
+fn created_edges_are_not_recorded() {
+    let client = client();
+    client.write(&full_input()).unwrap();
+    assert_eq!(count(&client, "()-[:edgeCreated]->()"), 0);
 }
 
 #[test]
@@ -452,8 +543,6 @@ fn calls_of_one_run_share_the_commit() {
     client.write(&[fact_with(URL, [name("2")])]).unwrap();
     assert_eq!(stored_commits(&client).len(), 1);
     assert_eq!(count(&client, "(:Commit)-[:nodeCreated]->()"), 3);
-    // One edge per run and node, although the `Fact` got an edge in both calls.
-    assert_eq!(count(&client, "(:Commit)-[:edgeCreated]->(:Fact)"), 1);
 }
 
 #[test]
@@ -483,6 +572,41 @@ fn repeated_write_changes_nothing() {
         client = next_run(client, run_id);
         client.write(&full_input()).unwrap();
         assert_eq!(dump(&client), before);
+    }
+}
+
+#[test]
+fn order_and_split_of_the_input_do_not_matter() {
+    let input = full_input();
+    let backwards: Vec<_> = input.iter().rev().map(reversed).collect();
+    let joined = [joined(&input)];
+
+    let mut first = client();
+    first.write(&input).unwrap();
+    let before = dump(&first);
+    for run_id in [RUN, "run-2"] {
+        first = next_run(first, run_id);
+        first.write(&backwards).unwrap();
+        first.write(&joined).unwrap();
+        for graph in &backwards {
+            first.write(std::slice::from_ref(graph)).unwrap();
+        }
+        assert_eq!(dump(&first), before);
+    }
+
+    // They create the same data as well.
+    for calls in [
+        vec![&backwards[..]],
+        vec![&joined[..]],
+        backwards.chunks(1).collect(),
+    ] {
+        let other = client();
+        for graphs in calls {
+            other.write(graphs).unwrap();
+        }
+        assert_eq!(data(&other), data(&first));
+        let created = "(:Commit)-[:nodeCreated]->()";
+        assert_eq!(count(&other, created), count(&first, created));
     }
 }
 
@@ -522,7 +646,6 @@ fn repeated_queries_change_nothing() {
     for (&kind, edges) in &edges {
         store.create_edges(kind, edges).unwrap();
     }
-    store.record_edges(RUN, &edges).unwrap();
     drop(store);
     assert_eq!(dump(&client), before);
 }
@@ -534,32 +657,98 @@ fn empty_input_writes_nothing() {
     assert_eq!(dump(&client), Vec::<String>::new());
 }
 
-#[test]
-fn failure_of_the_database_leaves_the_graph_intact() {
-    let price = |v: f64| {
-        let node = node(NodeType::Price).0.with("v", v);
-        fact_with(URL, [(EdgeType::Price, node), name("No. 2")])
+/// The graphs stored before a failure, and the ones that fail: they create nodes, update one, and
+/// connect the new and the stored ones.
+fn failing_input() -> (Vec<Graph>, Vec<Graph>) {
+    let image = |id: u8, info: &str| {
+        let url = format!("https://example.com/{id}");
+        let node = Node::new(NodeType::Image).with("url", url);
+        (EdgeType::Media, node.with("info", info))
     };
-    let client = client();
-    client.write(&[price(1.0)]).unwrap();
-    // The second price of the shop fails, after the other nodes were written.
-    rows(
-        &client,
-        "CREATE CONSTRAINT one_price FOR (n:Price) REQUIRE n.shopName IS UNIQUE",
+    let price = |v: f64| (EdgeType::Price, node(NodeType::Price).0.with("v", v));
+    let gauge = (
+        EdgeType::Shape,
+        Node::new(NodeType::RingGauge).with("v", 52),
     );
+    (
+        vec![fact_with(URL, [price(1.0), image(1, "a"), image(2, "b")])],
+        vec![
+            fact_with("https://x.com/2", [name("No. 3")]),
+            fact_with(URL, [price(2.0), image(2, "a"), gauge]),
+        ],
+    )
+}
+
+#[test]
+fn failure_of_any_operation_leaves_the_graph_intact() {
+    let (stored, input) = failing_input();
+    let client = client();
+    client.write(&stored).unwrap();
+    let client = next_run(client, "run-2");
     let before = dump(&client);
 
-    let input = [fact_with("https://x.com/2", [name("No. 3")]), price(2.0)];
-    let error = client.write(&input).unwrap_err();
-    let WriteError::Storage { operation, reason } = &error else {
-        unreachable!("wrong error: {error:?}")
-    };
-    assert_eq!(*operation, "write the nodes");
-    assert!(!reason.is_empty() && !reason.contains("MERGE"), "{reason}");
-    assert_eq!(dump(&client), before);
+    // Every constraint is violated by another operation of the same transaction.
+    for (constraint, expected) in [
+        (
+            "(n:Commit) REQUIRE n.createdAt IS UNIQUE",
+            "write the commit",
+        ),
+        ("(n:Price) REQUIRE n.shopName IS UNIQUE", "write the nodes"),
+        ("(n:Image) REQUIRE n.info IS UNIQUE", "update the nodes"),
+        (
+            "()-[r:shape]-() REQUIRE r.identifier IS :: INTEGER",
+            "write the edges",
+        ),
+        (
+            "()-[r:shape]-() REQUIRE r.missing IS NOT NULL",
+            "commit the transaction",
+        ),
+    ] {
+        rows(&client, &format!("CREATE CONSTRAINT test FOR {constraint}"));
+        let error = client.write(&input).unwrap_err();
+        let WriteError::Storage { operation, reason } = &error else {
+            unreachable!("wrong error: {error:?}")
+        };
+        assert_eq!(*operation, expected, "{reason}");
+        assert!(!reason.is_empty() && !reason.contains("MERGE"), "{reason}");
+        assert_eq!(dump(&client), before, "{operation}");
+        rows(&client, "DROP CONSTRAINT test");
+    }
 
-    // The client is usable after the failure.
-    rows(&client, "DROP CONSTRAINT one_price");
+    // The client is usable after the failures.
+    client.write(&input).unwrap();
+    assert_eq!(count(&client, "(:Price)"), 2);
+    assert_eq!(count(&client, "()-[:nodeUpdated]->(:Image)"), 1);
+}
+
+/// The panic leaves the transaction open and the lock poisoned.
+#[test]
+fn panic_at_any_point_leaves_the_graph_intact() {
+    let (stored, input) = failing_input();
+    let left = Arc::new(AtomicUsize::new(usize::MAX));
+    let calls = Arc::clone(&left);
+    let clock = move || {
+        let left = calls.fetch_sub(1, Ordering::Relaxed);
+        assert!(left > 0, "the clock fails");
+        UNIX_EPOCH + NOW
+    };
+    let client = Client::open_with_clock(IN_MEMORY, RUN, Box::new(clock)).unwrap();
+    client.write(&stored).unwrap();
+    let client = next_run(client, "run-2");
+    let before = dump(&client);
+
+    // The time is read for the `Commit`, 4 created nodes, 1 updated node and 3 created edges.
+    for calls in 0..9 {
+        left.store(calls, Ordering::Relaxed);
+        let result = catch_unwind(AssertUnwindSafe(|| client.write(&input)));
+        assert!(result.is_err(), "{calls}: {result:?}");
+        assert!(client.store.is_poisoned());
+
+        left.store(usize::MAX, Ordering::Relaxed);
+        client.write(&stored).unwrap();
+        assert_eq!(dump(&client), before, "{calls}");
+    }
+    left.store(9, Ordering::Relaxed);
     client.write(&input).unwrap();
     assert_eq!(count(&client, "(:Price)"), 2);
 }
@@ -588,15 +777,39 @@ fn query_text_is_not_exposed() {
 
 #[test]
 fn is_shared_between_threads() {
-    let client: Arc<dyn GraphRepository> = Arc::new(client());
+    let client = Arc::new(client());
     let threads: Vec<_> = (0..4)
-        .map(|_| {
-            let client = Arc::clone(&client);
-            std::thread::spawn(move || client.write(&full_input()))
+        .map(|i| {
+            let repository: Arc<dyn GraphRepository> = client.clone();
+            let own = fact_with(&format!("https://x.com/{i}"), [name("shared")]);
+            let input = [full_input(), vec![own]].concat();
+            std::thread::spawn(move || repository.write(&input))
         })
         .collect();
     for thread in threads {
         thread.join().unwrap().unwrap();
+    }
+    assert_eq!(count(&client, "(:Fact)"), 5);
+    assert_eq!(
+        count(&client, "(:Fact)-[:id]->(:CigarName {v: 'shared'})"),
+        4
+    );
+    assert_eq!(count(&client, "(:Commit)"), 1);
+    // Every node is created once.
+    assert_eq!(
+        count(&client, "(:Commit)-[:nodeCreated]->()"),
+        count(&client, "(n) WHERE NOT n:Commit")
+    );
+}
+
+#[test]
+fn the_store_rejects_a_repeated_idf() {
+    let client = client();
+    let mut store = client.store.lock().unwrap();
+    for label in NodeType::ALL.iter().map(|v| v.as_str()).chain([COMMIT]) {
+        let create = format!("CREATE (:{label} {{idf: 'x'}})");
+        store.connection.query(&create).unwrap();
+        assert!(store.connection.query(&create).is_err(), "{label}");
     }
 }
 
@@ -621,21 +834,19 @@ fn operators(client: &Client, query: &str) -> Vec<String> {
 fn queries_do_not_scan_the_store() {
     let client = client();
     client.write(&full_input()).unwrap();
-    let node = |template: &str| {
-        template
-            .replace("{label}", NodeType::Image.as_str())
-            .replace("{property}", "info")
-    };
-    let kind = (NodeType::Fact, EdgeType::Manufacturing, NodeType::Country);
-    for query in [
-        node(FIND_NODES),
-        node(CREATE_NODES),
-        node(UPDATE_NODES),
-        node(RECORD_EDGES),
-        edge_query(FIND_EDGES, kind),
-        edge_query(CREATE_EDGES, kind),
-        MERGE_COMMIT.to_owned(),
-    ] {
+    let nodes = NodeType::ALL.iter().flat_map(|label| {
+        [FIND_NODES, CREATE_NODES, UPDATE_NODES].map(|template| {
+            template
+                .replace("{label}", label.as_str())
+                .replace("{property}", label.updatable_property().unwrap_or("v"))
+        })
+    });
+    let edges = EDGES.iter().flat_map(|&(from, edge_type, ends)| {
+        ends.iter().flat_map(move |&to| {
+            [FIND_EDGES, CREATE_EDGES].map(|template| edge_query(template, (from, edge_type, to)))
+        })
+    });
+    for query in nodes.chain(edges).chain([MERGE_COMMIT.to_owned()]) {
         let operators = operators(&client, &query);
         assert!(
             operators.iter().all(|v| !v.contains("Scan")),

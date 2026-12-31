@@ -265,7 +265,7 @@ Requirements:
   - the combination of the start node's type, the edge's type and the end node's type is defined in the data model, e.g., `Fact-[:shape]->Vitola`.
   - the nodes with the same `idf` across all graphs of the array have the same value, or the same absence, of the property that is updated on merge: `v` of `Description` and `Review`, `info` of `Image` and `Video`. The repeated `Fact` can have different `uuid`, `createdAt` and `gitSha`.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `idf`. The input is rejected if the caller provides `idf`.
-- `Write` records every mutation against the system node `Commit` with the property `idf` set to `runID`. The mutation and its `Commit` records are written in the same transaction.
+- `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates edges. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. The created edges are not: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
 - `Write` is idempotent: repeating the call with the same input changes nothing and adds no `Commit` records.
 - `Write` stores all graphs of the array in a single transaction: if it fails, the graph is left intact.
 
@@ -292,7 +292,8 @@ Tests:
 - Verify that `Image` and `Video` written without `info` keep the stored `info`, use the in-memory database.
 - Verify that the graph is left intact if a single `Graph` of the array is invalid, use the in-memory database.
 - Verify that `Read` returns the graphs stored by `Write` given various inputs, use the in-memory database.
-- Verify that every mutation is linked to the `Commit` node with `idf` equal to `runID`, use the in-memory database.
+- Verify that every created and updated node is linked to the `Commit` node with `idf` equal to `runID`, and that no `edgeCreated` is recorded, use the in-memory database.
+- Verify that `Write` of the new edges between the stored nodes creates the edges and the `Commit` node, use the in-memory database.
 - Verify that the repeated `Write` with the same input changes nothing, use the in-memory database.
 - Verify unhappy path of `Write` and `Read` returning the non-empty error, and the failed `Write` leaving the graph intact, use the in-memory database.
 
@@ -529,7 +530,7 @@ Edges:
   - `nodeCreated`: indicates that a knowledge graph's node was created.
   - `nodeDeleted`: indicates that a knowledge graph's node was deleted.
   - `nodeUpdated`: indicates that a knowledge graph node's properties were modified. It keeps all the properties of the node before its mutation to allow rollback.
-  - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge, once per `Commit` and node.
+  - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge. It is recorded in the vault only, not in the databases of the individual Data Sources: their edges are dated by the uuidV7 in `identifier`.
   - `edgeDeleted`: indicates that an edge between two knowledge graph's nodes was deleted. It connects the `Commit` node with the star and end nodes of the deleted edge.
 
 ### Users Feedback

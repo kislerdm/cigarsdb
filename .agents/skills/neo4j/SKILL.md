@@ -34,7 +34,7 @@ The README "Data Model" section is the source of truth.
   DELETE old
   ```
 
-- Every mutation is recorded against a `Commit {idf, createdAt}` node with the system edges `nodeCreated`, `nodeDeleted`, `nodeUpdated`, `edgeCreated`, `edgeDeleted` as the README defines. `nodeUpdated` stores the node's properties from before the change. A mutation and its commit bookkeeping happen in the same transaction.
+- Every mutation is recorded against a `Commit {idf, createdAt}` node with the system edges `nodeCreated`, `nodeDeleted`, `nodeUpdated`, `edgeCreated`, `edgeDeleted` as the README defines. `nodeUpdated` stores the node's properties from before the change. `edgeCreated` is recorded in the vault only, never in the `.rl` file of an individual source: a run that only creates edges there still merges its `Commit`, and the edges are dated by their uuidV7 `identifier`. A mutation and its commit bookkeeping happen in the same transaction.
 - Every write query is idempotent: running it again with the same parameters changes nothing and records no new `Commit` bookkeeping. This is what makes re-running an extractor and re-merging a source into the vault safe, so idempotency is guaranteed here, in the queries, and not by the callers.
 - Timestamps are Unix epoch `int64`. UUIDs are v7, generated in Rust and passed as parameters.
 

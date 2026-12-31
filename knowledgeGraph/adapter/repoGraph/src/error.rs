@@ -106,11 +106,16 @@ pub enum OpenError {
     Storage { path: String, reason: String },
 }
 
-/// Why the graphs are not written. The stored graph is left intact in all cases.
+/// Why the graphs are not written. A part of the input is never stored.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum WriteError {
     #[error(transparent)]
     Invalid(#[from] ValidationError),
+    /// The database failed, and the stored graph is left intact.
+    ///
+    /// The exception is a file that cannot be written, e.g. on a full disk: the call may turn out
+    /// to be stored as a whole, and the client rejects all further calls. Open the database again,
+    /// and repeat the call.
     #[error("cannot {operation}: {reason}")]
     Storage {
         operation: &'static str,

@@ -54,7 +54,7 @@ impl Client {
     /// Opens the database, and creates it if it does not exist.
     ///
     /// `path` is the location of the `.rl` file, or `:memory:` to keep the data in memory only.
-    /// `run_id` identifies the execution, all mutations are recorded against it.
+    /// `run_id` identifies the execution: its `Commit` records the created and updated nodes.
     ///
     /// # Errors
     ///
@@ -246,10 +246,11 @@ impl Store {
         for (&(label, property), values) in &changes.updated {
             self.update_nodes(run_id, label, property, values)?;
         }
+        // The edges are not recorded against the commit: `edgeCreated` exists in the vault only.
         for (&kind, edges) in &changes.edges {
             self.create_edges(kind, edges)?;
         }
-        self.record_edges(run_id, &changes.edges)
+        Ok(())
     }
 
     /// Compares the input with the stored data.
@@ -409,33 +410,6 @@ impl Store {
         Ok(())
     }
 
-    /// Connects the commit with the start and end nodes of the created edges.
-    fn record_edges(
-        &mut self,
-        run_id: &str,
-        edges: &BTreeMap<EdgeKind, Vec<Ends<'_>>>,
-    ) -> Result<(), WriteError> {
-        let mut nodes: BTreeMap<NodeType, BTreeSet<&str>> = BTreeMap::new();
-        for (&(from_label, _, to_label), edges) in edges {
-            for &(from, to) in edges {
-                nodes.entry(from_label).or_default().insert(from);
-                nodes.entry(to_label).or_default().insert(to);
-            }
-        }
-        for (label, idfs) in nodes {
-            let rows = idfs
-                .into_iter()
-                .map(|idf| map([(IDF, text(idf)), ("identifier", self.clock.identifier())]));
-            let rows = list(rows);
-            self.run(
-                "record the edges",
-                &RECORD_EDGES.replace("{label}", label.as_str()),
-                [("runID", text(run_id)), ("rows", rows)],
-            )?;
-        }
-        Ok(())
-    }
-
     fn run<const N: usize>(
         &mut self,
         operation: &'static str,
@@ -464,11 +438,13 @@ const FIND_EDGES: &str = "UNWIND $rows AS row
 const MERGE_COMMIT: &str = "MERGE (c:Commit {idf: $runID})
     ON CREATE SET c.createdAt = $createdAt";
 
+/// The commit's edges are merged from the side of the node: `relate` reads all the edges that the
+/// transaction added to the first node of the pattern, and the commit gets one per created node.
 const CREATE_NODES: &str = "UNWIND $rows AS row
     MATCH (c:Commit {idf: $runID})
     MERGE (n:{label} {idf: row.idf})
     ON CREATE SET n += row.properties
-    MERGE (c)-[r:nodeCreated]->(n)
+    MERGE (n)<-[r:nodeCreated]-(c)
     ON CREATE SET r.identifier = row.identifier";
 
 /// The properties are copied to `nodeUpdated` before the last clause changes the node. An
@@ -477,7 +453,7 @@ const UPDATE_NODES: &str = "UNWIND $rows AS row
     MATCH (c:Commit {idf: $runID})
     MATCH (n:{label} {idf: row.idf})
     WHERE n.{property} IS NULL OR n.{property} <> row.value
-    MERGE (c)-[r:nodeUpdated {identifier: row.identifier}]->(n)
+    MERGE (n)<-[r:nodeUpdated {identifier: row.identifier}]-(c)
     ON CREATE SET r += properties(n)
     SET n.{property} = row.value";
 
@@ -485,12 +461,6 @@ const CREATE_EDGES: &str = "UNWIND $rows AS row
     MATCH (a:{from} {idf: row.from})
     MATCH (b:{to} {idf: row.to})
     MERGE (a)-[r:{type}]->(b)
-    ON CREATE SET r.identifier = row.identifier";
-
-const RECORD_EDGES: &str = "UNWIND $rows AS row
-    MATCH (c:Commit {idf: $runID})
-    MATCH (n:{label} {idf: row.idf})
-    MERGE (c)-[r:edgeCreated]->(n)
     ON CREATE SET r.identifier = row.identifier";
 
 fn edge_query(template: &str, (from, edge_type, to): EdgeKind) -> String {
