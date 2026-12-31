@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -70,7 +70,11 @@ impl Logger {
                     path: path.clone(),
                     cause,
                 })?;
-                Some(Output::new(path.display().to_string(), file))
+                Some(Output {
+                    // e.g. the disk was full in the previous run
+                    torn: ends_within_a_line(path).unwrap_or(false),
+                    ..Output::new(path.display().to_string(), file)
+                })
             }
             None => None,
         };
@@ -121,6 +125,15 @@ fn open(path: &Path) -> io::Result<File> {
         fs::create_dir_all(directory)?;
     }
     OpenOptions::new().create(true).append(true).open(path)
+}
+
+/// Fails if there is no last byte to read: the file is empty, write-only, or a pipe.
+fn ends_within_a_line(path: &Path) -> io::Result<bool> {
+    let mut file = File::open(path)?;
+    let mut last = [0];
+    file.seek(SeekFrom::End(-1))?;
+    file.read_exact(&mut last)?;
+    Ok(last != *b"\n")
 }
 
 /// A line of the log, the fields are in the order in which they are written.
@@ -208,7 +221,7 @@ fn rfc3339(time: SystemTime) -> String {
 struct Output {
     label: String,
     writer: Box<dyn Write + Send>,
-    /// A failed write left the beginning of a line behind.
+    /// The output ends with the beginning of a line that was not written completely.
     torn: bool,
 }
 
@@ -237,17 +250,15 @@ impl Output {
         // not `write_all`: it does not tell whether a part of the line was written
         let mut written = 0;
         while written < line.len() {
-            let result = match self.writer.write(&line[written..]) {
-                Ok(0) => Err(io::ErrorKind::WriteZero.into()),
-                Err(cause) if cause.kind() == io::ErrorKind::Interrupted => Ok(0),
-                result => result,
-            };
-            match result {
-                Ok(bytes) => written += bytes,
-                Err(cause) => {
-                    self.torn = written > 0;
-                    return Err(cause);
+            match self.writer.write(&line[written..]) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(bytes) => {
+                    written += bytes;
+                    // set here, not on failure: the writer can also panic
+                    self.torn = written < line.len();
                 }
+                Err(cause) if cause.kind() == io::ErrorKind::Interrupted => {}
+                Err(cause) => return Err(cause),
             }
         }
         self.writer.flush()

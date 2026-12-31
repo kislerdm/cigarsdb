@@ -260,7 +260,7 @@ Requirements:
 - Logs to the file on disk if `logPath` is specified, in addition to stdout and stderr. The file gets the lines of all reported messages, it is appended to, and it is created with its missing directories.
 - Initialisation fails if a required argument is missing or blank, an argument is invalid, or the file at `logPath` cannot be opened.
 - A logging call never fails: a line that cannot be written is dropped for that output only, and reported on stderr.
-- Every log message is one whole line, also with concurrent callers.
+- Every log message is one whole line, also with concurrent callers, and after an incomplete line in the file, e.g. of a run that filled the disk.
 - Logs the message as jsonl-encoded data with the attributes:
   - `timestamp`: the time of the call, RFC 3339 text in UTC with milliseconds, e.g. `2026-12-31T20:15:04.123Z`.
   - `kind`
@@ -279,7 +279,7 @@ Tests:
 - Verify the `timestamp` with an injected time source.
 - Verify that the file at `logPath` is appended to, and that its missing directories are created.
 - Verify that a line that cannot be written is reported, and does not stop the caller.
-- Verify that concurrent callers get whole lines.
+- Verify that concurrent callers get whole lines, also if one of them panics, or the file ends with an incomplete line.
 
 ##### repoGraph
 

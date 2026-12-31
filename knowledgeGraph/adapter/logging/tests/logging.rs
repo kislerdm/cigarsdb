@@ -3,9 +3,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashMap;
+use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -185,20 +187,21 @@ fn a_line_has_the_attributes_in_the_order_of_the_readme() {
 fn the_timestamp_is_the_time_of_the_call_in_utc_with_milliseconds() {
     let times = Mutex::new(
         [
-            Duration::ZERO,
-            Duration::from_millis(5),
+            UNIX_EPOCH - Duration::from_nanos(1),
+            UNIX_EPOCH,
+            UNIX_EPOCH + Duration::from_millis(5),
             // a leap day, the last millisecond of it
-            Duration::from_millis(1_709_251_199_999),
+            UNIX_EPOCH + Duration::from_millis(1_709_251_199_999),
         ]
         .into_iter(),
     );
     let stdout = Buffer::default();
     let logger = Logger::with_writers(&config(), stdout.clone(), Broken, move || {
-        UNIX_EPOCH + times.lock().unwrap().next().unwrap()
+        times.lock().unwrap().next().unwrap()
     })
     .unwrap();
 
-    for _ in 0..3 {
+    for _ in 0..4 {
         logger.info("m", None);
     }
 
@@ -210,6 +213,7 @@ fn the_timestamp_is_the_time_of_the_call_in_utc_with_milliseconds() {
     assert_eq!(
         timestamps,
         [
+            "1969-12-31T23:59:59.999Z",
             "1970-01-01T00:00:00.000Z",
             "1970-01-01T00:00:00.005Z",
             "2024-02-29T23:59:59.999Z",
@@ -403,6 +407,25 @@ fn the_file_is_appended_to() {
 }
 
 #[test]
+fn a_line_is_not_appended_to_an_incomplete_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("run.jsonl");
+    fs::write(&path, "{\"timestamp\":\"20").unwrap();
+
+    let (logger, _, _) = logger(&to_file(&path));
+    logger.info("first", None);
+    logger.info("second", None);
+
+    let text = fs::read_to_string(&path).unwrap();
+    let (incomplete, lines) = text.split_once('\n').unwrap();
+    assert_eq!(incomplete, "{\"timestamp\":\"20");
+    assert_eq!(
+        parse(lines),
+        [record("INFO", "first"), record("INFO", "second")]
+    );
+}
+
+#[test]
 fn the_missing_directories_of_the_file_are_created() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("logs/extractor/run.jsonl");
@@ -529,4 +552,75 @@ fn concurrent_callers_get_whole_lines() {
     assert_eq!(stdout.lines().len(), CALLERS * CALLS);
     assert_eq!(stderr.lines().len(), CALLERS * CALLS);
     assert_eq!(read(&path).len(), 2 * CALLERS * CALLS);
+}
+
+/// Panics after the first bytes of the first line.
+struct Panicking(Buffer);
+
+impl Write for Panicking {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.0.text().len() {
+            0 => self.0.write(&bytes[..5]),
+            5 if bytes != b"\n" => panic!("the writer is broken"),
+            _ => self.0.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_caller_that_panicked_does_not_stop_the_others() {
+    let stdout = Buffer::default();
+    let logger = Logger::with_writers(&config(), Panicking(stdout.clone()), Broken, now).unwrap();
+    let other = logger.clone();
+
+    let panicked = thread::spawn(move || other.info("lost", None)).join();
+    logger.info("kept", None);
+
+    assert!(panicked.is_err());
+    let text = stdout.text();
+    let (_, lines) = text.split_once('\n').unwrap();
+    assert_eq!(parse(lines), [record("INFO", "kept")]);
+}
+
+#[test]
+fn a_line_is_flushed_before_the_call_returns() {
+    let stdout = Buffer::default();
+    let buffered = BufWriter::new(stdout.clone());
+    let logger = Logger::with_writers(&config(), buffered, Broken, now).unwrap();
+
+    logger.info("m", None);
+
+    assert_eq!(stdout.lines(), [record("INFO", "m")]);
+}
+
+/// Runs itself in a process of its own, whose streams can be read.
+#[test]
+fn new_logs_to_the_streams_of_the_process() {
+    const CHILD: &str = "ADAPTER_LOGGING_TEST_CHILD";
+    if env::var_os(CHILD).is_some() {
+        all_methods(&Logger::new(&config()).unwrap());
+        return;
+    }
+
+    let output = Command::new(env::current_exe().unwrap())
+        .args(["--exact", "new_logs_to_the_streams_of_the_process"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+
+    // the test harness writes to stdout too, also in front of a line
+    let levels = |stream: Vec<u8>| -> Vec<Value> {
+        String::from_utf8(stream)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.find('{').map(|start| line[start..].to_owned()))
+            .map(|line| serde_json::from_str::<Value>(&line).unwrap()["level"].take())
+            .collect()
+    };
+    assert_eq!(levels(output.stdout), ["INFO", "DEBUG"]);
+    assert_eq!(levels(output.stderr), ["ERROR"]);
 }
