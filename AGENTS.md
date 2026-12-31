@@ -6,8 +6,24 @@ Cigars knowledge graph: extract data from the sources in `sources.yaml`, merge i
 
 ## Roles
 
-- **Orchestrator:** the agent that talks to the user. It splits the request into tasks, dispatches a worker per task following the `dispatch` skill, verifies the results and reports to the user.
-- **Worker:** an agent started with a brief by another agent. It does only the task in its brief. It does not commit, push, dispatch other agents or take open decisions; it returns open questions to the orchestrator, which asks the user.
+- **Orchestrator:** the agent that talks to the user. It follows the `dispatch` skill.
+  - Splits the request into tasks, and dispatches a new worker for every step of a task.
+  - Decides which skills, model and reasoning level each agent uses.
+  - Points a new worker to the session summary left by the previous worker.
+  - Launches a reviewer only when a worker has reported a step as completed.
+  - Notifies the user in the app when the request is delivered, or when the work is blocked.
+- **Worker:** an agent started by the orchestrator to deliver a task in steps. It executes a single step, and then stops.
+  - Splits the task into steps, or continues from the session summary it was pointed to.
+  - Commits and pushes the step as one atomic change when its checks pass, together with its session summary.
+  - Reports the step as completed or blocked.
+- **Reviewer:** an agent started by the orchestrator to review a completed step. It runs on a better model and a higher reasoning level than the worker.
+  - Reviews the worker's commits, using the matching prompt from `.agents/reviewers/` if there is one.
+  - Fixes what it finds, runs the checks, and commits and pushes the fixes, together with its session summary.
+  - Reports the findings and the fixes. If the step has to be redone, it reports that instead of rewriting it.
+
+Workers and reviewers do only what is in their brief. They do not dispatch other agents or contact the user: where a rule or a skill says to ask the user, they report to the orchestrator that they are blocked, and the orchestrator notifies the user.
+
+Every role makes as few decisions as possible, see the `interactions` skill.
 
 ## Repository map
 
@@ -68,8 +84,8 @@ A change is done only when the commands for the touched area pass. Report the re
 1. **README is the spec.** If code must diverge from `README.md`, update the README in the same change. Sections marked `TODO` (API endpoint list and Users Feedback) and unresolved entries under Decisions are undecided: ask the user, do not design them yourself.
 2. **Tests first.** Every behaviour change ships with tests. Extractors are tested against saved fixtures, never against live sites. Graph queries are tested against an in-memory `relate` database. Tests need no network and no cloud credentials.
 3. **Changelog.** Add a line under `## Unreleased` in `CHANGELOG.md` for every user-visible change, in the existing Keep a Changelog style.
-4. **Trunk-based.** Work on `master` only. Do not create branches or pull requests. Keep commits small and passing. Commit or push only when the user asks.
-5. **Ask, do not assume.** When a decision is not covered by the README, this file or a skill, ask the user. See "Open decisions".
+4. **Trunk-based.** Work on `master` only. Do not create branches or pull requests. Keep commits small and passing. Workers and reviewers commit and push their own step; otherwise, commit or push only when the user asks.
+5. **Ask, do not assume.** Decide only what the problem at hand requires and what stays within its scope. Ask the user about everything else that the README, this file or a skill does not cover, including the open decisions below.
 6. **Minimal JavaScript.** The web UI is server-rendered HTML with htmx. Do not add JavaScript, a JS build step, npm packages or a front-end framework without the user's approval.
 7. **Cloud safety.** Never run `terraform apply`, `terraform destroy`, state-mutating terraform commands, or AWS write commands. Never read or print `.env`, state files or secrets.
 8. **Polite scraping.** Respect `robots.txt`, keep the delay between requests, identify with a generic User-Agent, and never hit live sources from tests or CI checks.
@@ -81,8 +97,8 @@ Load the matching provider-neutral Agent Skill from `.agents/skills/<name>/SKILL
 | Skill | Use when |
 |---|---|
 | `interactions` | every session: communicating with the user or other agents, and storing decisions |
-| `dispatch` | orchestrator only: dispatching worker agents, and choosing the model and reasoning level for each |
-| `workflow` | every session: recording its cost, model and effort level in `.session/` |
+| `dispatch` | orchestrator only: dispatching workers and reviewers, and choosing the skills, model and reasoning level for each |
+| `workflow` | every session: recording its cost, model, effort level and summary in `.session/` |
 | `git` | starting a session, and before any git branch, commit or push operation |
 | `commit` | creating a git commit |
 | `neo4j` | writing or reviewing any graph query or `adapter_repo_graph` code |
@@ -92,7 +108,7 @@ Load the matching provider-neutral Agent Skill from `.agents/skills/<name>/SKILL
 | `api-endpoint` | adding or changing a route in the `api` crate |
 | `web-ui` | changing the web UI templates or static assets under `knowledgeGraph/api/website/` |
 
-Provider-neutral reviewer prompts live in `.agents/reviewers/`: `rust.md`, `graph.md`, and `terraform.md`. Use the matching reviewer before reporting a non-trivial change as done. With subagent support, start a subagent and give it the prompt file as its brief; otherwise, perform the review directly from the prompt.
+Provider-neutral reviewer prompts live in `.agents/reviewers/`: `rust.md`, `graph.md`, and `terraform.md`. The orchestrator gives the matching ones to the reviewer as part of its brief. Without subagent support, perform the review directly from the prompt.
 
 ## Formatting
 

@@ -48,4 +48,4 @@ Start flat. Extract a module only when the same resources are needed twice.
 
 ## Done means
 
-Formatting check (`terraform fmt -check -recursive`) and validation (`terraform init -backend=false`, then `terraform validate`) pass in `infrastructure/`, and the `terraform-reviewer` subagent has reviewed the change.
+Formatting check (`terraform fmt -check -recursive`) and validation (`terraform init -backend=false`, then `terraform validate`) pass in `infrastructure/`.

@@ -7,6 +7,7 @@
 ### Added
 
 - Added provider-neutral agent instructions, skills, reviewer prompts, command permissions and a formatting helper in `AGENTS.md` and under `.agents/`.
+- Added the orchestrator, worker and reviewer roles: a worker delivers a single step per session, and a reviewer reviews and fixes it.
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
 
 ## 0.5.0 - 2026-11-23

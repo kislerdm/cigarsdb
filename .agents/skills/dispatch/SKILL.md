@@ -1,6 +1,6 @@
 ---
 name: dispatch
-description: Procedure for the orchestrator to dispatch worker agents, choosing the model and reasoning level for each of them. Use on every user request that changes the repository or needs more than a single step.
+description: Procedure for the orchestrator to dispatch workers and reviewers, choosing the skills, model and reasoning level for each of them. Use on every user request that changes the repository or needs more than a few tool calls.
 ---
 
 # Dispatch
@@ -10,43 +10,65 @@ The procedure for the orchestrator. The roles are defined in `AGENTS.md`, sectio
 ## 1. Split
 
 - Clarify an ambiguous request with the user before dispatching.
-- Split into tasks that can be verified independently. Do not dispatch what takes a single step: do it directly.
-- Run tasks in parallel only if they do not write to the same files.
+- Split into tasks that can be verified independently. Do not dispatch what takes a few tool calls: do it directly.
+- Run tasks in parallel only if they do not write to the same files. The steps of one task always run one after another.
 
 ## 2. Choose the model and the reasoning level
 
-Pick the first row, from the top, that matches the task:
+Minimize the total cost: a cheaper worker is better only while it does not cause more worker-reviewer trips. Pick the first row, from the top, that matches the step:
 
-| Task | Model | Level |
+| Step | Worker | Reviewer |
 |---|---|---|
-| Data model, graph queries, merger, authentication, IAM, architecture, bug with an unknown cause | large | high |
-| Extractor, API route, UI template, terraform resource, tests, review of a change | standard | medium |
-| Search, summary, formatting, changelog, rename, other mechanical edits | small | low |
-| Anything else | standard | medium |
+| Hardest: data model, graph queries, merger, authentication, IAM, architecture, bug with an unknown cause | large, high | top, xhigh |
+| Coding that follows an existing pattern in the repository | small, high | standard, xhigh |
+| Any other coding: extractor, API route, UI template, terraform resource, tests | standard, high | large, xhigh |
+| Search, summary, formatting, changelog, other mechanical edits | small, low | standard, medium |
+| Anything else | standard, medium | large, high |
 
-- `large`, `standard` and `small` are the most capable, the mid-range and the cheapest model that the agent's tooling offers. Do not write model names in this file.
-- Raise the level by one step if the task spans several crates or its requirements conflict.
-- A reviewer runs on at least the model and the level of the worker whose change it reviews.
+- Models: `small`, `standard`, `large` and `top` are tiers, from the cheapest to the most capable model that the agent's tooling offers. `large` is at least Claude Opus or its equivalent. Do not write model versions in this file.
+- Levels, in ascending order: `low`, `medium`, `high`, `xhigh`, `max`.
+- A worker runs at least on `high` for coding, and at least on `large` for the hardest steps.
+- A reviewer always runs on a better model and a higher level than the worker whose step it reviews. A worker therefore never runs on `top` or `max`.
 - The user's explicit choice of the model or the level overrides the table.
 - If the tooling cannot set the model or the level, use its default and tell the user.
 
-## 3. Dispatch
+## 3. Dispatch a worker
 
-Give every worker a self-contained brief:
+Start a new worker for every step. Give it a self-contained brief:
 
-- goal, and the files in scope;
-- skills to load from `.agents/skills/`, and the relevant decisions from `.decisions/`;
+- its role: worker, one step only;
+- goal of the task, and the files in scope;
+- path to the session summaries of the previous worker and reviewer of the task, if any;
+- skills to load from `.agents/skills/`: only the relevant ones, and always `interactions`, `workflow`, `git` and `commit`;
+- relevant decisions from `.decisions/`;
 - checks that must pass;
-- what to report: result, changed files, output of the checks, open questions.
+- what to report: step completed or blocked, commits, output of the checks, decisions made, remaining steps.
 
-State in the brief that the agent is a worker.
+## 4. Dispatch a reviewer
 
-## 4. Verify
+Launch it only when the worker reported the step as completed, never for a blocked or unfinished step. Its brief contains:
 
-- Inspect the diff and run the checks. Do not rely on the worker's report alone.
-- Run the matching reviewer from `.agents/reviewers/` for a non-trivial change.
-- If a task fails, find out why first. Fix the brief if it was unclear; otherwise retry one step up, the level first and then the model. After two failed retries, stop and ask the user.
+- its role: reviewer;
+- goal of the step, commits to review, and path to the worker's session summary;
+- matching prompts from `.agents/reviewers/`, and the skills the worker used;
+- checks that must pass;
+- what to report: findings, fixes, commits, output of the checks, decisions made, and whether the step has to be redone.
 
-## 5. Record
+## 5. Continue
 
-Add the model and the level of every worker to the session's file, see the `workflow` skill.
+- Check that the reported commits exist and that the working tree has no leftovers of the step. Do not rely on the reports alone.
+- If steps remain, go back to 2 with a new worker.
+- If the step has to be redone, find out why first. Fix the brief if it was unclear; otherwise raise the worker one step, the level first and then the model, and the reviewer accordingly. After two failed retries the work is blocked.
+
+## 6. Notify the user
+
+Notify the user in the app, in one line:
+
+- when the whole request is delivered;
+- when the work is blocked, e.g., by a decision: name the decision that is needed.
+
+Do not notify after every step. If the tooling has no notifications, say it in the reply.
+
+## 7. Record
+
+Workers and reviewers record their own sessions, see the `workflow` skill. Check that the files exist.

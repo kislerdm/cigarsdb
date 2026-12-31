@@ -6,11 +6,12 @@ These rules apply to every agent. No tool enforces them.
 
 - `cargo build`, `check`, `test`, `clippy`, `fmt`, `tree`, `search`, `metadata`
 - `terraform fmt`, `validate`, `version`, `init -backend=false`
-- `git status`, `diff`, `log`
+- `git status`, `diff`, `log`, `show`
+- worker and reviewer only: `git add`, `commit`, `pull --rebase` and `push` to `master`, for their own step
 
 ## Ask the user first
 
-- `git push`
+- `git push`, except for the worker and the reviewer as above
 - any `aws` command (write commands are never allowed, see `AGENTS.md`)
 - `terraform plan`, and `terraform init` against the real backend
 - `cargo publish`, `cargo install`
