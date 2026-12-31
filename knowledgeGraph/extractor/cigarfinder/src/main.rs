@@ -33,7 +33,7 @@ async fn main() -> ExitCode {
         Ok(logger) => logger,
         Err(error) => return fail(&error),
     };
-    let (client, repository) = match open(&config) {
+    let (client, database) = match open(&config) {
         Ok(opened) => opened,
         Err(error) => {
             let line = Attrs::from([("error".to_owned(), Value::from(error.to_string()))]);
@@ -42,6 +42,7 @@ async fn main() -> ExitCode {
         }
     };
 
+    let repository: Arc<dyn GraphRepository> = Arc::new(database);
     let result = run(&client, &repository, config.cc_limit, &logger, &TokioTimer).await;
     // closes the database
     drop(repository);
@@ -71,11 +72,11 @@ fn check(config: &Config) -> Result<(), String> {
 }
 
 /// Opens the client and the database before the first request.
-fn open(config: &Config) -> Result<(Client, Arc<dyn GraphRepository>), Box<dyn Error>> {
+fn open(config: &Config) -> Result<(Client, adapter_repo_graph::Client), Box<dyn Error>> {
     let client = Client::new(config.http)?;
     let database =
         adapter_repo_graph::Client::open(&config.db_path, &config.run_id, &config.git_sha)?;
-    Ok((client, Arc::new(database)))
+    Ok((client, database))
 }
 
 #[cfg(test)]
@@ -102,5 +103,22 @@ mod tests {
 
             assert!(error.contains(name), "{error}");
         }
+    }
+
+    /// Both are texts: swapped, every `Commit` would be wrong without an error.
+    #[test]
+    fn opens_the_database_with_the_run_and_the_version() {
+        let config = Config {
+            db_path: ":memory:".to_owned(),
+            run_id: "run-1".to_owned(),
+            ..config("extractor", "cigarfinder")
+        };
+
+        let (_, database) = open(&config).unwrap();
+
+        assert_eq!(
+            format!("{database:?}"),
+            r#"Client { run_id: "run-1", git_sha: "e19b57c", .. }"#
+        );
     }
 }

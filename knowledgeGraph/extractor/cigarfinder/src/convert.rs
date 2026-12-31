@@ -1,6 +1,6 @@
 //! The conversion of a [`Product`] to a graph of the data model.
 
-use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, ValidationError, validate};
+use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, validate};
 
 use crate::page::Product;
 use crate::values::{self, is_placeholder};
@@ -62,9 +62,6 @@ pub enum NoGraph {
     /// None of the attributes can be read.
     #[error("the product has no attribute to store")]
     NoAttributes,
-    /// The graph does not follow the data model.
-    #[error("the graph breaks the data model: {0}")]
-    Invalid(#[from] ValidationError),
 }
 
 /// A field of a product, with its name.
@@ -104,7 +101,6 @@ pub fn to_graph(product: &Product, stamp: &Stamp) -> Result<Conversion, NoGraph>
     if graph.edges.is_empty() {
         return Err(NoGraph::NoAttributes);
     }
-    validate(std::slice::from_ref(&graph))?;
     Ok(Conversion {
         graph,
         unread_values,

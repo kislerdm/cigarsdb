@@ -168,7 +168,7 @@ Requirements:
   - `configPath`: path to the config json-encoded file, optional, type:string.
   - `config`: config as json-encoded string, optional, type:string.
 - The command line spells the arguments `--<name> <value>`, or `--<name>=<value>`, e.g. `--ccLimit 5`. `--help` lists them.
-- `config`, and the file of `configPath`, is a json object with the same names as keys, except `configPath` and `config`. The numbers are json numbers, e.g. `{"kind":"extractor","name":"cigarfinder","ccLimit":5}`.
+- `config`, and the file of `configPath`, is a json object with the same names as keys, except `configPath` and `config`. The numbers are json numbers, e.g. `{"kind":"extractor","name":"cigarfinder","gitSha":"e19b57c","ccLimit":5}`.
 - Every argument is set in one source only: `config`, the file of `configPath`, or the command line. There is no precedence between them.
   - An argument set in more than one of them is an early failure, also if the values are equal. One error names every such argument, and every source that sets it.
   - Different arguments can come from different sources, also the required ones. `config` and `configPath` can be given together.

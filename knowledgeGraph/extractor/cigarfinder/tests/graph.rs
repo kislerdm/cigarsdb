@@ -28,8 +28,11 @@ fn product(id: u64) -> Product {
         .unwrap()
 }
 
+/// The conversion of the product. Its graph follows the data model.
 fn convert(product: &Product) -> Conversion {
-    to_graph(product, &stamp()).unwrap()
+    let conversion = to_graph(product, &stamp()).unwrap();
+    validate(std::slice::from_ref(&conversion.graph)).unwrap();
+    conversion
 }
 
 #[allow(clippy::unnecessary_wraps)] // shortens the records
