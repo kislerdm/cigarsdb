@@ -99,13 +99,11 @@ Follow `.agents/permissions.md` before running commands. Nothing enforces it, so
 
 ### Settled
 
-| Decision | Choice |
-|---|---|
-| Authentication scope | The website is public except feedback submission, which requires login. All REST API and MCP operations require login. The provider and authentication mechanism remain open. |
+Settled decisions are stored in `.decisions/`, one file per decision, see the `interactions` skill.
 
 ### Open
 
-Each open item has a suggested default where one is available. Confirm with the user before the first use, then record the decision here and in the README.
+Each open item has a suggested default where one is available. Confirm with the user before the first use, then record the decision in `.decisions/` and in the README, and remove it from this table.
 
 | Decision | Suggested default |
 |---|---|
