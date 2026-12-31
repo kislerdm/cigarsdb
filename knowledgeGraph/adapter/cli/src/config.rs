@@ -45,6 +45,14 @@ impl Kind {
             Self::Api | Self::Merger => name == self.as_str(),
         }
     }
+
+    /// What [`Kind::allows`], for the error.
+    pub(crate) fn expected_name(self) -> &'static str {
+        match self {
+            Self::Extractor => "the name of a source",
+            Self::Api | Self::Merger => self.as_str(),
+        }
+    }
 }
 
 /// `logLevel`: which messages to log, as the section `logging` of `README.md` defines.

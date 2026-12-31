@@ -1,6 +1,7 @@
 //! The arguments as one source gives them.
 
 use std::num::NonZeroUsize;
+use std::path;
 
 use adapter_http::BackoffDelayAlgorithm;
 use serde::{Deserialize, Deserializer, de};
@@ -34,7 +35,7 @@ pub(crate) struct Arguments {
     #[serde(default, deserialize_with = "algorithm")]
     pub(crate) http_backoff_delay_algorithm: Option<BackoffDelayAlgorithm>,
     /// Max number of concurrent requests of an extractor [default: 20]
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true)]
     pub(crate) cc_limit: Option<NonZeroUsize>,
     /// Where the .rl file is stored [default: <name>.rl]
     #[arg(long)]
@@ -67,7 +68,9 @@ impl Arguments {
             origin: origin.clone(),
             cause,
         };
-        let object: Map<String, Value> = serde_json::from_str(json).map_err(not_read)?;
+        let Value::Object(object) = serde_json::from_str(json).map_err(not_read)? else {
+            return Err(not_read(de::Error::custom("must be a JSON object")));
+        };
         // one key at a time, for the error to name the argument: serde does not for a wrong value
         for (key, value) in object {
             let invalid = |reason| Error::Argument {
@@ -75,12 +78,12 @@ impl Arguments {
                 argument: key.clone(),
                 reason,
             };
-            let null = value.is_null();
+            let single = !value.is_null() && !value.is_object();
             Self::deserialize(Value::Object(Map::from_iter([(key.clone(), value)])))
                 .map_err(|error| invalid(error.to_string()))?;
-            // serde reads `null` as an argument that is not set
-            if null {
-                return Err(invalid("must not be null".to_owned()));
+            // serde reads `null` as an argument that is not set, and `{"INFO": null}` as `INFO`
+            if !single {
+                return Err(invalid("must not be null, or an object".to_owned()));
             }
         }
         // reads the text again: the object above keeps only the last one of the repeated keys
@@ -120,6 +123,10 @@ impl Arguments {
             if value.as_deref().is_some_and(|text| text.trim().is_empty()) {
                 return Err(invalid(argument, "must not be blank"));
             }
+        }
+        // the default `dbPath` is a file of this name in the current directory
+        if (self.name.as_deref()).is_some_and(|name| name.contains(path::is_separator)) {
+            return Err(invalid("name", "must not have a path separator"));
         }
         Ok(())
     }

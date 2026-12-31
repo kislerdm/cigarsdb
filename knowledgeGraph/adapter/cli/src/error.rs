@@ -92,7 +92,7 @@ pub enum Error {
         argument: &'static str,
     },
     /// `api` and `merger` are the names of their own kind only, and have no other name.
-    #[error("`name` {name:?} is not valid with `kind` {}", kind.as_str())]
+    #[error("`name` must be {} with `kind` {}, got {name:?}", kind.expected_name(), kind.as_str())]
     KindName {
         /// Value of `kind`.
         kind: Kind,

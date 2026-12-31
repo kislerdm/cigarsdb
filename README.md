@@ -170,7 +170,7 @@ Requirements:
 - Fails early, with an error that names the source and the argument:
   - an unknown argument or key, or a repeated one;
   - a value of the wrong type, including json `null`;
-  - a value out of range: a negative `httpBackoff*` number, `ccLimit` of 0, a blank string.
+  - a value out of range: a negative `httpBackoff*` number, `ccLimit` of 0, a blank string, or a `name` with a path separator, which would move the default `dbPath` out of the current directory.
 - Outputs the `Config` with arguments set using the arguments. This object is used by the component that uses the `cli` adapter. The `httpBackoff*` arguments are given as the configuration of the `http` adapter, and `kind`, `name`, `runID`, `logLevel` and `logPath` as the one of the `logging` adapter.
 - Returns the errors, and the text of `--help`, to the component, and does not exit the process.
 - Leaves out:

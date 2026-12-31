@@ -395,18 +395,21 @@ fn accepts_api_and_merger_with_their_own_kind() {
 
 #[test]
 fn rejects_a_name_that_does_not_fit_the_kind() {
-    for (kind, name) in [
-        ("extractor", "api"),
-        ("extractor", "merger"),
-        ("api", "merger"),
-        ("api", "cigarfinder"),
-        ("merger", "api"),
-        ("merger", "cigarfinder"),
+    for (kind, name, expected) in [
+        ("extractor", "api", "the name of a source"),
+        ("extractor", "merger", "the name of a source"),
+        ("api", "merger", "api"),
+        ("api", "cigarfinder", "api"),
+        ("merger", "api", "merger"),
+        ("merger", "cigarfinder", "merger"),
     ] {
         let error = parse(&["--kind", kind, "--name", name]).unwrap_err();
 
         assert!(matches!(error, Error::KindName { .. }), "{error}");
-        assert!(error.to_string().contains("`name`"), "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!("`name` must be {expected} with `kind` {kind}, got {name:?}")
+        );
     }
 }
 
@@ -464,7 +467,7 @@ fn rejects_an_invalid_command_line() {
         (&["--config", "{}", "--config", "{}"], "--config"),
         (&["--configPath", "a", "--configPath", "b"], "--configPath"),
         (&["--ccLimit", "0"], "--ccLimit"),
-        (&["--ccLimit", "-1"], "-1"),
+        (&["--ccLimit", "-1"], "--ccLimit"),
         (&["--ccLimit", "many"], "--ccLimit"),
         (
             &["--httpBackoffMaxRetries", "128"],
@@ -508,6 +511,9 @@ fn rejects_a_value_of_the_command_line_out_of_range() {
         ("runID", ""),
         ("runID", "\t"),
         ("logPath", ""),
+        // the default `dbPath` would not be in the current directory
+        ("name", "../cigarfinder"),
+        ("name", "/cigarfinder"),
     ] {
         let flag = format!("--{argument}");
         let args = if argument == "name" {
@@ -530,11 +536,13 @@ fn rejects_a_value_of_the_command_line_out_of_range() {
 }
 
 /// Values that no JSON source can have, with the argument that the error names.
-const INVALID_JSON_VALUES: [(&str, &str); 24] = [
+const INVALID_JSON_VALUES: [(&str, &str); 27] = [
     (r#"{"kind": "other"}"#, "kind"),
     (r#"{"kind": 1}"#, "kind"),
+    (r#"{"kind": {"extractor": null}}"#, "kind"),
     (r#"{"name": 1}"#, "name"),
     (r#"{"name": ""}"#, "name"),
+    (r#"{"name": "a/b"}"#, "name"),
     (r#"{"httpBackoffMaxRetries": 128}"#, "httpBackoffMaxRetries"),
     (r#"{"httpBackoffMaxRetries": -1}"#, "httpBackoffMaxRetries"),
     (r#"{"httpBackoffMaxRetries": "1"}"#, "httpBackoffMaxRetries"),
@@ -565,6 +573,7 @@ const INVALID_JSON_VALUES: [(&str, &str); 24] = [
     (r#"{"runID": ""}"#, "runID"),
     (r#"{"runID": 1}"#, "runID"),
     (r#"{"logLevel": "info"}"#, "logLevel"),
+    (r#"{"logLevel": {"INFO": null}}"#, "logLevel"),
     (r#"{"logPath": ["a"]}"#, "logPath"),
     // the keys that are not arguments of a JSON source
     (r#"{"cclimit": 1}"#, "cclimit"),
@@ -648,6 +657,15 @@ fn rejects_a_config_that_is_not_a_json_object() {
 }
 
 #[test]
+fn does_not_print_the_content_of_a_config_that_is_not_a_json_object() {
+    for json in [r#""s3cret""#, r#"["s3cret"]"#, "s3cret"] {
+        let message = parse_with(&["--config", json]).unwrap_err().to_string();
+
+        assert!(!message.contains("s3cret"), "{message}");
+    }
+}
+
+#[test]
 fn rejects_a_config_file_that_is_not_a_json_object() {
     for content in ["", "{", "[]", "{} {}"] {
         let (_dir, path) = file(content);
@@ -691,6 +709,14 @@ fn rejects_a_config_file_that_is_a_directory() {
     let dir = tempfile::tempdir().unwrap();
 
     assert_unreadable(dir.path().to_str().unwrap());
+}
+
+#[test]
+fn rejects_a_config_file_that_is_not_utf_8() {
+    let (_dir, path) = file("");
+    fs::write(&path, b"{\"name\": \"\xff\"}").unwrap();
+
+    assert_unreadable(&path);
 }
 
 #[cfg(unix)]
