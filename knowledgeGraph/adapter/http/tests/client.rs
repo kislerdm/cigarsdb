@@ -137,6 +137,63 @@ async fn returns_a_failure_of_the_response_body_without_a_retry() {
 }
 
 #[tokio::test]
+async fn fetches_again_if_the_response_body_cannot_be_read() {
+    let stub = Stub::new(|_, earlier| {
+        let mut reply = response(200);
+        reply.body = match earlier {
+            0 => return Ok(response(503)),
+            1 => chunks(vec![Ok("half"), Err(BodyError::new("connection reset"))]),
+            _ => chunks(vec![Ok("the "), Ok("whole")]),
+        };
+        reply
+            .headers
+            .insert(header::ETAG, HeaderValue::from_static("page"));
+        Ok(reply)
+    });
+    let (client, timer) = client(retries(2), &stub);
+
+    let reply = client.fetch(get(URL)).await.unwrap();
+
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.headers[header::ETAG], "page");
+    assert_eq!(reply.body, "the whole");
+    // the failures of both kinds share the retries and the back-off
+    assert_eq!(timer.sleeps_ms(), [100, 200]);
+    assert_eq!(stub.calls(), 3);
+}
+
+#[tokio::test]
+async fn gives_up_to_fetch_with_the_failure_of_the_response_body() {
+    let stub = Stub::new(|_, _| {
+        let mut reply = response(200);
+        reply.body = chunks(vec![Ok("half"), Err(BodyError::new("connection reset"))]);
+        Ok(reply)
+    });
+    let (client, _) = client(retries(1), &stub);
+
+    let error = client.fetch(get(URL)).await.unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            Error::RetriesExhausted {
+                attempts: 2,
+                cause: Cause::Body(_),
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "request to {URL} failed, no retries left after 2 attempt(s): failed to read the \
+             body: connection reset"
+        )
+    );
+}
+
+#[tokio::test]
 async fn retries_the_statuses_that_can_succeed_later() {
     for status in [408, 429, 500, 502, 503, 504, 507, 520, 524, 599] {
         let stub =

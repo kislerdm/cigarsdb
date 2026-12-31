@@ -36,6 +36,9 @@ pub enum Cause {
     /// No response was received.
     #[error("{0}")]
     Transport(TransportError),
+    /// The body of the response ended early, only with [`Client::fetch`](crate::Client::fetch).
+    #[error("{0}")]
+    Body(BodyError),
 }
 
 /// A call of the client failed.
@@ -80,7 +83,7 @@ pub enum Error {
         /// Outcome of the last attempt.
         cause: Cause,
     },
-    /// The server asks to wait longer than [`RETRY_AFTER_MAX`](crate::RETRY_AFTER_MAX).
+    /// The server asks in `Retry-After` to wait longer than 120 s.
     #[error(
         "request to {url} given up after {attempts} attempt(s): status {status} asks to retry \
          after {delay:?}"

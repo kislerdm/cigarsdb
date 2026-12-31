@@ -20,3 +20,6 @@ httpdate.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

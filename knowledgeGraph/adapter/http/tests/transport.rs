@@ -1,19 +1,24 @@
-//! Smoke test of the real transport against a server on 127.0.0.1.
+//! Tests of the real transport against a server on 127.0.0.1, and of the real timer.
+//!
+//! The timeouts are tested with the paused clock of `tokio`, which jumps to the next timer.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use adapter_http::{
-    Cause, Client, Config, Error, HeaderValue, HttpTransport, Method, Request, StatusCode,
-    TransportError, header,
+    Cause, Client, Config, Error, HeaderValue, HttpTransport, Method, Request, StatusCode, Timer,
+    TokioTimer, TransportError, header,
 };
 use support::{StubTimer, get, retries};
+use tokio::sync::oneshot;
+use tokio::time::{self, Instant};
 
 /// Serves one reply per connection, and returns the requests it has read.
 fn serve(
@@ -161,6 +166,133 @@ async fn does_not_retry_a_url_that_cannot_be_requested() {
         );
         assert_eq!(timer.sleeps_ms(), [] as [u128; 0]);
     }
+}
+
+#[tokio::test]
+async fn does_not_retry_endless_redirects() {
+    let redirect =
+        "HTTP/1.1 302 Found\r\nlocation: /\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+    let (url, server) = serve(vec![redirect; 11], "");
+    let (client, timer) = real_client(retries(2));
+
+    let error = client.send(get(&url)).await.unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "request to {url} failed after 1 attempt(s): error following redirect: too many redirects"
+        )
+    );
+    assert_eq!(timer.sleeps_ms(), [] as [u128; 0]);
+    assert_eq!(server.join().unwrap().len(), 11);
+}
+
+#[tokio::test]
+async fn fetches_again_if_the_connection_breaks_off_midway() {
+    let (url, server) = serve(
+        vec![
+            "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\nda",
+            "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\ndata",
+        ],
+        "",
+    );
+    let (client, timer) = real_client(retries(1));
+
+    let reply = client.fetch(get(&url)).await.unwrap();
+
+    assert_eq!(reply.body, "data");
+    assert_eq!(timer.sleeps_ms(), [100]);
+    assert_eq!(server.join().unwrap().len(), 2);
+}
+
+/// Sends `reply` to one request and then nothing more. The connection stays open as long as the
+/// returned stream lives.
+fn stall(reply: &'static str) -> (String, oneshot::Receiver<TcpStream>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (sender, receiver) = oneshot::channel();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            request.extend(byte);
+        }
+        stream.write_all(reply.as_bytes()).unwrap();
+        sender.send(stream).unwrap();
+    });
+    (url, receiver)
+}
+
+const HALF_A_REPLY: &str = "HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nda";
+
+#[tokio::test]
+async fn gives_up_an_attempt_without_a_reply_after_30_s() {
+    let (url, connection) = stall("");
+    let (client, _) = real_client(retries(0));
+    let call = tokio::spawn(async move { client.send(get(&url)).await });
+    let _connection = connection.await.unwrap();
+    time::pause();
+    let start = Instant::now();
+
+    let reply = time::timeout(Duration::from_secs(300), call).await;
+
+    let error = reply.expect("no timeout").unwrap().unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::RetriesExhausted {
+                cause: Cause::Transport(TransportError::Transient(_)),
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("timed out"), "{error}");
+    assert!(start.elapsed() < Duration::from_secs(31));
+}
+
+#[tokio::test]
+async fn gives_up_a_body_that_stalls_for_30_s() {
+    let (url, connection) = stall(HALF_A_REPLY);
+    let (client, _) = real_client(retries(0));
+    let reply = client.send(get(&url)).await.unwrap();
+    let _connection = connection.await.unwrap();
+    time::pause();
+    let start = Instant::now();
+
+    let body = time::timeout(Duration::from_secs(300), reply.body.bytes()).await;
+
+    let error = body.expect("no timeout").unwrap_err();
+    assert!(error.to_string().contains("timed out"), "{error}");
+    assert!(start.elapsed() < Duration::from_secs(31));
+}
+
+#[tokio::test]
+async fn gives_up_a_body_that_is_not_complete_after_60_s() {
+    let (url, connection) = stall(HALF_A_REPLY);
+    let (client, _) = real_client(retries(0));
+    let reply = client.send(get(&url)).await.unwrap();
+    let _connection = connection.await.unwrap();
+    time::pause();
+    let start = Instant::now();
+    time::advance(Duration::from_secs(60)).await;
+
+    let body = time::timeout(Duration::from_secs(300), reply.body.bytes()).await;
+
+    let error = body.expect("no timeout").unwrap_err();
+    assert!(error.to_string().contains("timed out"), "{error}");
+    assert!(start.elapsed() < Duration::from_secs(61));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_real_timer_waits() {
+    let start = Instant::now();
+
+    TokioTimer.sleep(Duration::from_secs(5)).await;
+
+    assert!(start.elapsed() >= Duration::from_secs(5));
 }
 
 #[test]

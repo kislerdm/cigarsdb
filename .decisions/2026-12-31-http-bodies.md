@@ -1,1 +1,1 @@
-`http` buffers the request body to resend it. A failure while reading the response body, after its head, is not retried.
+`http` buffers the request body to resend it. `send` streams the response body, its failure is not retried; `fetch` buffers it and retries.

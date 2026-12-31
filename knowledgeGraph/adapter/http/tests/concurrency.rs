@@ -58,8 +58,8 @@ async fn concurrent_calls_get_their_own_response_and_back_off() {
             let client = client.clone();
             tokio::spawn(async move {
                 let url = format!("https://source.test/{call}");
-                let reply = client.send(get(&url)).await.unwrap();
-                assert_eq!(reply.body.bytes().await.unwrap(), url);
+                let reply = client.fetch(get(&url)).await.unwrap();
+                assert_eq!(reply.body, url);
             })
         })
         .collect();
@@ -110,11 +110,14 @@ async fn a_call_that_backs_off_does_not_hold_up_another_one() {
     let timer = Arc::new(Never::default());
     let client = Client::with_transport(retries(1), stub, timer.clone()).unwrap();
 
-    let failing = tokio::spawn({
+    let mut failing = tokio::spawn({
         let client = client.clone();
         async move { client.send(get("https://source.test/failing")).await }
     });
-    timer.waiting.notified().await;
+    tokio::select! {
+        () = timer.waiting.notified() => {}
+        reply = &mut failing => panic!("the call did not back off: {reply:?}"),
+    }
     let reply = client.send(get("https://source.test/working")).await;
 
     assert_eq!(reply.unwrap().status.as_u16(), 200);

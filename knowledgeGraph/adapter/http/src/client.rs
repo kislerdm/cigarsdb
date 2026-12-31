@@ -1,14 +1,16 @@
 //! The client that retries.
 
 use std::fmt;
+use std::future::{self, Future};
 use std::sync::Arc;
 
+use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, header};
 
-use crate::backoff::{Backoff, is_retried, retry_after};
+use crate::backoff::{Backoff, RETRY_AFTER_MAX, is_retried, retry_after};
 use crate::{
-    Body, Cause, Config, Error, HttpTransport, RETRY_AFTER_MAX, Response, Timer, TokioTimer,
-    Transport, TransportError, TransportRequest,
+    Body, BodyError, Cause, Config, Error, HttpTransport, Response, Timer, TokioTimer, Transport,
+    TransportError, TransportRequest,
 };
 
 /// Sent as `User-Agent` if a request has none.
@@ -85,13 +87,36 @@ impl Client {
     /// Connection errors, timeouts, and the statuses 408, 429 and 5xx that can succeed later are
     /// retried, with any method. A response of another status is returned as it is. The body of
     /// the request is read into memory first, to send the same one with every attempt. A failure
-    /// while the body of the response is read is not retried.
+    /// while the body of the response is read is not retried, see [`fetch`](Self::fetch).
     ///
     /// # Errors
     ///
     /// The body of the request cannot be read, the request cannot succeed, the retries are used
-    /// up, or `Retry-After` is longer than [`RETRY_AFTER_MAX`].
+    /// up, or `Retry-After` is longer than 120 s.
     pub async fn send(&self, request: Request) -> Result<Response, Error> {
+        self.call(request, |response| future::ready(Ok(response)))
+            .await
+    }
+
+    /// Sends the request like [`send`](Self::send), and reads the response into memory. An attempt
+    /// whose response body cannot be read to its end is retried too.
+    ///
+    /// # Errors
+    ///
+    /// The ones of [`send`](Self::send).
+    pub async fn fetch(&self, request: Request) -> Result<Response<Bytes>, Error> {
+        self.call(request, Response::into_memory).await
+    }
+
+    /// Repeats the request until `receive` succeeds with a response that is not retried.
+    async fn call<T, F>(
+        &self,
+        request: Request,
+        receive: impl Fn(Response) -> F,
+    ) -> Result<T, Error>
+    where
+        F: Future<Output = Result<T, BodyError>>,
+    {
         let Request {
             method,
             url,
@@ -115,11 +140,14 @@ impl Client {
             attempts += 1;
             let retries_left = attempts <= self.backoff.max_retries;
             let (cause, asked) = match self.transport.send(request.clone()).await {
-                Ok(response) if !is_retried(response.status) => return Ok(response),
-                Ok(response) => (
+                Ok(response) if is_retried(response.status) => (
                     Cause::Status(response.status),
                     retry_after(&response.headers, self.timer.now()),
                 ),
+                Ok(response) => match receive(response).await {
+                    Ok(received) => return Ok(received),
+                    Err(cause) => (Cause::Body(cause), None),
+                },
                 Err(cause @ TransportError::Permanent(_)) => {
                     return Err(Error::Request {
                         url: request.url,

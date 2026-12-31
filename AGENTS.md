@@ -32,7 +32,7 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 ├── infrastructure/            terraform 1.17.3 manifests for all cloud resources
 ├── knowledgeGraph/            Cargo workspace root (Rust 1.101.0)
 │   ├── adapter/
-│   │   ├── http/              crate adapter_http: shared HTTP client (retries, back-off, rate limit)
+│   │   ├── http/              crate adapter_http: shared HTTP client (retries, back-off, timeouts)
 │   │   ├── logging/           crate adapter_logging: structured jsonl logging
 │   │   ├── repoGraph/         crate adapter_repo_graph: graph client on the `relate` crate (.rl stores)
 │   │   ├── repoRecommendation/ crate adapter_repo_recommendation: Postgres 19 client for user requests and feedback

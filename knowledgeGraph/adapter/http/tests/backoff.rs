@@ -7,7 +7,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use adapter_http::{BackoffDelayAlgorithm, Client, Config, Error, RETRY_AFTER_MAX, StatusCode};
+use adapter_http::{BackoffDelayAlgorithm, Client, Config, Error, StatusCode};
 use support::{Stub, StubTimer, URL, client, get, response, retries, retry_after};
 
 /// The delays of a call that fails until the retries are used up.
@@ -162,8 +162,16 @@ async fn waits_until_the_date_of_retry_after() {
         [30_000]
     );
     assert_eq!(delay_after("Sun Nov  6 08:50:07 1994").await, [30_000]);
-    // a date in the past
-    assert_eq!(delay_after("Sun, 06 Nov 1994 08:00:00 GMT").await, [0]);
+}
+
+#[tokio::test]
+async fn follows_the_config_if_the_date_of_retry_after_is_over() {
+    let stub = Stub::new(|_, _| Ok(retry_after(503, "Sun, 06 Nov 1994 08:49:36 GMT")));
+    let (client, timer) = client(config(BackoffDelayAlgorithm::Exp, None), &stub);
+
+    assert!(client.send(get(URL)).await.is_err());
+
+    assert_eq!(timer.sleeps_ms(), [10, 20, 40, 80, 160]);
 }
 
 #[tokio::test]
@@ -201,5 +209,4 @@ async fn gives_up_if_retry_after_is_too_long() {
         assert_eq!(timer.sleeps_ms(), [] as [u128; 0]);
         assert_eq!(stub.calls(), 1);
     }
-    assert_eq!(RETRY_AFTER_MAX, Duration::from_secs(120));
 }

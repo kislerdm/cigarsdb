@@ -211,7 +211,8 @@ Requirements:
   - the statuses 408, 429 and 5xx, except 501, 505, 506, 508, 510 and 511.
 - Returns a response of any other status as a response, not as an error.
 - Reads the request body into memory before the first attempt, to send the same bytes with every attempt.
-- Returns the response once its head is received: a failure while its body is read is returned by the stream and is not retried.
+- `send` returns the response once its head is received: a failure while its body is read is returned by the stream and is not retried.
+- Defines the method `fetch`, which differs from `send` only in the response body: it is read into memory, and a failure while it is read is retried too.
 - When the retries are used up, returns an error with the url, the number of attempts, and the last status or cause.
 - Backoff delays before the retry `n` (starting at 1), capped by `httpBackoffDelayMsMax`, without random jitter:
   - `constant`: `httpBackoffDelayMsInitial`;
@@ -219,10 +220,11 @@ Requirements:
   - `exp`: `httpBackoffDelayMsInitial * 2^(n-1)`.
 - Backoff delays using the response header `Retry-After` (seconds or HTTP date) if it's present, otherwise, uses on the configuration set by the component that relies on the `http` adapter.
   - A `Retry-After` of more than 120 s is not waited for: the call fails at once, the server is not called earlier than it asks.
-- Data-race safety: concurrent `send` calls do not interfere with the backoff nor with response.
+  - A `Retry-After` that cannot be read, or whose date is over, is treated as absent.
+- Data-race safety: concurrent calls do not interfere with the backoff nor with response.
 - Has no rate and no concurrency limit: the component that uses it limits its calls.
 - Relies on prod-recommended http transport's configurations, i.e., the tcp timings: the TCP, pool and redirect defaults of `reqwest`.
-  - Timeouts of every attempt: 10 s to connect, 30 s without data, 60 s in total including the response body.
+  - Timeouts of every attempt: 10 s to connect, 30 s to receive the head of the response, 30 s between two chunks of its body, 60 s in total.
 
 Tests:
 - Verify data-race safety for several calls, use stub of the underlying http transport.

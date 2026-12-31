@@ -12,7 +12,7 @@ use crate::{Body, BodyError, Error, TransportError};
 
 /// Time to establish a connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Time without any data received, while waiting for the response and while reading it.
+/// Time to receive the head of the response, and then time between two chunks of its body.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Time of one attempt, from connecting to the end of the response body.
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -30,15 +30,26 @@ pub struct TransportRequest {
     pub body: Bytes,
 }
 
-/// A response of any status.
+/// A response of any status. Its body is a stream, or [`Bytes`] if it was read into memory.
 #[derive(Debug)]
-pub struct Response {
+pub struct Response<B = Body> {
     /// Status code.
     pub status: StatusCode,
     /// Headers of the response.
     pub headers: HeaderMap,
-    /// Body, which is received while it is read.
-    pub body: Body,
+    /// Body; a stream is received while it is read.
+    pub body: B,
+}
+
+impl Response {
+    /// Reads the whole body into memory.
+    pub(crate) async fn into_memory(self) -> Result<Response<Bytes>, BodyError> {
+        Ok(Response {
+            status: self.status,
+            headers: self.headers,
+            body: self.body.bytes().await?,
+        })
+    }
 }
 
 /// Sends a request once.
