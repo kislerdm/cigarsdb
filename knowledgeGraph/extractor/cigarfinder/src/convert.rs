@@ -3,8 +3,8 @@
 use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, ValidationError, validate};
 use uuid::Uuid;
 
-use crate::normalize::{self, Tobacco, collapse, is_placeholder};
 use crate::page::Product;
+use crate::values::{self, is_placeholder};
 
 /// The address of a product at the API, without its `id`.
 const PRODUCT_URL: &str = "https://cigarfinder.com/api/v1/products/";
@@ -38,11 +38,12 @@ pub struct Stamp {
 pub struct Conversion {
     /// The graph, with the `Fact` as the first node. It follows the data model.
     pub graph: Graph,
-    /// The values that are left out of the graph, because they cannot be read with certainty.
+    /// The values that are left out of the graph, because they cannot be read with certainty, or
+    /// the record states another value that is preferred.
     pub unread_values: Vec<UnreadValue>,
 }
 
-/// A value of a product that cannot be read with certainty.
+/// A value of a product that is left out of its graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnreadValue {
     /// Name of the field, e.g. `specifications.length_unit`.
@@ -74,8 +75,8 @@ pub enum NoGraph {
 /// A field of a product, with its name.
 type Field<'a> = (&'static str, &'a Option<String>);
 
-/// Converts a product to the graph of its `Fact`. A missing attribute, or a placeholder such as
-/// "Various", gives no edge.
+/// Converts a product to the graph of its `Fact`. Texts are written exactly as sent. A missing
+/// attribute, or a placeholder such as "Various", gives no edge.
 ///
 /// # Errors
 ///
@@ -117,41 +118,10 @@ pub fn to_graph(product: &Product, stamp: &Stamp) -> Result<Conversion, NoGraph>
     })
 }
 
-/// The first value of the fields that is neither missing, nor a placeholder, with its whitespace
-/// collapsed. The fields are given in the order of their precedence.
-fn first(fields: &[Field]) -> Option<(&'static str, String)> {
-    fields.iter().find_map(|&(name, value)| {
-        let value = collapse(value.as_deref()?);
-        (!is_placeholder(&value)).then_some((name, value))
-    })
-}
-
-/// The name without the pack size at its end, e.g. "Toro (Box of 20)", if the record states that
-/// pack size.
-fn without_pack_size<'a>(name: &'a str, product: &Product) -> &'a str {
-    let specifications = &product.specifications;
-    [
-        &product.quantity,
-        &specifications.quantity,
-        &specifications.kind,
-    ]
-    .into_iter()
-    .flatten()
-    .map(|size| collapse(size))
-    // a bare number may be a part of the name
-    .filter(|size| size.chars().any(char::is_alphabetic) && normalize::cigar_count(size).is_some())
-    .find_map(|size| {
-        strip_last_words(name, &format!("({size})")).or_else(|| strip_last_words(name, &size))
-    })
-    .map_or(name, |rest| rest.trim_end_matches([' ', '|', '-', ',']))
-}
-
-/// Removes the words at the end of the text, ignoring the case.
-fn strip_last_words<'a>(text: &'a str, words: &str) -> Option<&'a str> {
-    let at = text.len().checked_sub(words.len())?;
-    let (rest, end) = (text.get(..at)?, text.get(at..)?);
-    let is_separated = rest.is_empty() || rest.ends_with([' ', '|', '-', ',']);
-    (is_separated && end.eq_ignore_ascii_case(words)).then_some(rest)
+/// The value of the field, unless it is missing, or a placeholder.
+fn stated<'a>(&(name, value): &Field<'a>) -> Option<(&'static str, &'a str)> {
+    let value = value.as_deref()?;
+    (!is_placeholder(value)).then_some((name, value))
 }
 
 #[derive(Default)]
@@ -190,81 +160,100 @@ impl Builder {
         });
     }
 
-    /// Parses the value, and records it if it cannot be read.
-    fn read<T>(
+    /// Reads the first of the fields that states a value, they are given in the order of their
+    /// precedence. The values that cannot be read, or differ from the first one, are recorded.
+    fn read<'a, T: PartialEq>(
         &mut self,
-        (field, value): (&'static str, String),
-        parse: impl FnOnce(&str) -> Option<T>,
+        fields: &[Field<'a>],
+        parse: impl Fn(&'a str) -> Option<T>,
     ) -> Option<T> {
-        let parsed = parse(&value);
-        if parsed.is_none() {
-            self.leave_out(field, value);
+        let stated: Vec<_> = fields.iter().filter_map(stated).collect();
+        let (_, first) = stated.first()?;
+        let parsed = parse(first);
+        for (field, value) in stated {
+            if parsed.is_none() || parse(value) != parsed {
+                self.leave_out(field, value);
+            }
         }
         parsed
     }
 
+    /// Adds the text of the fields as sent.
+    fn add_text(&mut self, edge_type: EdgeType, node_type: NodeType, fields: &[Field]) {
+        if let Some(text) = self.read(fields, Some) {
+            self.add_value(edge_type, node_type, text);
+        }
+    }
+
     /// Name, brand and description.
     fn identity(&mut self, product: &Product) {
-        if let Some((_, name)) = first(&[("name", &product.name)]) {
-            let name = without_pack_size(&name, product);
-            if !name.is_empty() {
-                self.add_value(EdgeType::Id, NodeType::CigarName, name);
-            }
+        self.add_text(
+            EdgeType::Id,
+            NodeType::CigarName,
+            &[("name", &product.name)],
+        );
+        let brand = self.read(&[("brand_name", &product.brand_name)], |brand| {
+            let is_brand = !NOT_BRANDS.contains(&brand.trim().to_lowercase().as_str());
+            is_brand.then_some(brand)
+        });
+        if let Some(brand) = brand {
+            self.add_value(EdgeType::Id, NodeType::CigarBrand, brand);
         }
-        if let Some((field, brand)) = first(&[("brand_name", &product.brand_name)]) {
-            if NOT_BRANDS.contains(&brand.to_lowercase().as_str()) {
-                self.leave_out(field, brand);
-            } else {
-                self.add_value(EdgeType::Id, NodeType::CigarBrand, brand);
-            }
-        }
-        if let Some((_, description)) = first(&[("description", &product.description)]) {
-            self.add_value(EdgeType::TextInfo, NodeType::Description, description);
-        }
+        self.add_text(
+            EdgeType::TextInfo,
+            NodeType::Description,
+            &[("description", &product.description)],
+        );
     }
 
     /// The price, dated by the latest update of the offer: repeated runs give the same node, and
     /// every update adds to the price history.
     fn price(&mut self, product: &Product) {
-        let amount = product.price.filter(|&price| price > 0).and_then(|price| {
-            let amount = u32::try_from(price).ok().map(f64::from);
-            if amount.is_none() {
-                self.leave_out("price", price.to_string());
-            }
-            amount
-        });
-        let time = first(&[("refreshed_at", &product.refreshed_at)])
-            .and_then(|time| self.read(time, normalize::unix_time));
+        let time = self.read(
+            &[("refreshed_at", &product.refreshed_at)],
+            values::unix_time,
+        );
         let specifications = &product.specifications;
-        let unit = first(&[
+        let pack_sizes = [
             ("quantity", &product.quantity),
             ("specifications.quantity", &specifications.quantity),
             ("specifications.type", &specifications.kind),
-        ])
-        .and_then(|size| self.read(size, normalize::cigar_count));
-        let seller = first(&[("seller", &product.seller)]);
+        ];
+        // a wrong pack size makes a wrong price, so the record must not state two of them
+        let is_clear = |unit: &u32| {
+            let mut stated = pack_sizes.iter().filter_map(stated);
+            stated.all(|(_, size)| values::cigar_count(size).is_none_or(|count| count == *unit))
+        };
+        let unit = self.read(&pack_sizes, values::cigar_count).filter(is_clear);
+        let seller = self.read(&[("seller", &product.seller)], Some);
 
-        if let (Some(amount), Some(time), Some(unit), Some((_, seller))) =
-            (amount, time, unit, seller)
-        {
-            let price = Node::new(NodeType::Price)
-                .with("v", amount)
-                .with("originalCurrency", CURRENCY)
-                .with("createdAt", time)
-                .with("shopName", seller)
-                .with("unit", i64::from(unit));
-            self.add(EdgeType::Price, price);
+        let Some(price) = product.price.filter(|&price| price > 0) else {
+            return;
+        };
+        match (u32::try_from(price), time, unit, seller) {
+            (Ok(amount), Some(time), Some(unit), Some(seller)) => {
+                let price = Node::new(NodeType::Price)
+                    .with("v", f64::from(amount))
+                    .with("originalCurrency", CURRENCY)
+                    .with("createdAt", time)
+                    .with("shopName", seller)
+                    .with("unit", i64::from(unit));
+                self.add(EdgeType::Price, price);
+            }
+            _ => self.leave_out("price", price.to_string()),
         }
     }
 
     /// Ring gauge, length and vitola.
     fn shape(&mut self, product: &Product) {
         let specifications = &product.specifications;
-        let ring = first(&[
-            ("ring", &product.ring),
-            ("specifications.ring", &specifications.ring),
-        ])
-        .and_then(|ring| self.read(ring, normalize::ring_gauge));
+        let ring = self.read(
+            &[
+                ("ring", &product.ring),
+                ("specifications.ring", &specifications.ring),
+            ],
+            values::ring_gauge,
+        );
         if let Some(ring) = ring {
             self.add(
                 EdgeType::Shape,
@@ -272,50 +261,52 @@ impl Builder {
             );
         }
 
-        if let Some(length) = first(&[
-            ("length", &product.length),
-            ("specifications.length", &specifications.length),
-        ]) {
-            let per_unit =
-                match first(&[("specifications.length_unit", &specifications.length_unit)]) {
-                    Some(unit) => self.read(unit, normalize::millimetres_per),
-                    None => Some(normalize::INCH),
-                };
-            let millimetres = per_unit.and_then(|per_unit| {
-                self.read(length, |length| normalize::millimetres(length, per_unit))
-            });
-            if let Some(millimetres) = millimetres {
-                self.add(
-                    EdgeType::Shape,
-                    Node::new(NodeType::Length).with("mm", millimetres),
-                );
-            }
+        let unit = ("specifications.length_unit", &specifications.length_unit);
+        let per_unit = if stated(&unit).is_some() {
+            self.read(&[unit], values::millimetres_per)
+        } else {
+            Some(values::INCH)
+        };
+        let millimetres = self.read(
+            &[
+                ("length", &product.length),
+                ("specifications.length", &specifications.length),
+            ],
+            |length| values::millimetres(length, per_unit?),
+        );
+        if let Some(millimetres) = millimetres {
+            self.add(
+                EdgeType::Shape,
+                Node::new(NodeType::Length).with("mm", millimetres),
+            );
         }
 
-        if let Some((_, vitola)) = first(&[
-            ("shape", &product.shape),
-            ("specifications.shape", &specifications.shape),
-        ]) {
-            let vitola = normalize::capitalize(&vitola);
-            self.add_value(EdgeType::Shape, NodeType::Vitola, vitola);
-        }
+        self.add_text(
+            EdgeType::Shape,
+            NodeType::Vitola,
+            &[
+                ("shape", &product.shape),
+                ("specifications.shape", &specifications.shape),
+            ],
+        );
     }
 
     /// The country where the cigar is made.
     fn origin(&mut self, product: &Product) {
         let specifications = &product.specifications;
-        let countries = first(&[
-            ("country", &product.country),
-            ("specifications.country", &specifications.country),
-            ("specifications.origin", &specifications.origin),
-        ])
-        .and_then(|country| self.read(country, normalize::countries));
-        for country in countries.into_iter().flatten() {
-            self.add_value(EdgeType::Manufacturing, NodeType::Country, country);
-        }
+        self.add_text(
+            EdgeType::Manufacturing,
+            NodeType::Country,
+            &[
+                ("country", &product.country),
+                ("specifications.country", &specifications.country),
+                ("specifications.origin", &specifications.origin),
+            ],
+        );
     }
 
-    /// Wrapper, binder and filler.
+    /// Wrapper, binder and filler: the countries if the text names nothing else, otherwise the
+    /// whole text as one leaf type.
     fn tobaccos(&mut self, product: &Product) {
         let specifications = &product.specifications;
         let wrapper = [
@@ -333,48 +324,43 @@ impl Builder {
             (EdgeType::Binder, &binder[..]),
             (EdgeType::Filler, &filler[..]),
         ] {
-            let Some((_, text)) = first(fields) else {
+            let Some(text) = self.read(fields, Some) else {
                 continue;
             };
-            for tobacco in normalize::tobaccos(&text) {
-                match tobacco {
-                    Tobacco::Country(country) => {
-                        self.add_value(edge_type, NodeType::Country, country);
-                    }
-                    Tobacco::LeafType(leaf) => {
-                        let leaf = normalize::capitalize(&leaf);
-                        self.add_value(edge_type, NodeType::CigarTobaccoLeafType, leaf);
-                    }
+            if let Some(countries) = values::countries(text) {
+                for country in countries {
+                    self.add_value(edge_type, NodeType::Country, country);
                 }
+            } else {
+                self.add_value(edge_type, NodeType::CigarTobaccoLeafType, text);
             }
         }
-        if let Some((_, shade)) = first(&[(
-            "specifications.wrapper_shade",
-            &specifications.wrapper_shade,
-        )]) {
-            let shade = normalize::capitalize(&shade);
-            self.add_value(EdgeType::Wrapper, NodeType::CigarTobaccoProperty, shade);
-        }
+        self.add_text(
+            EdgeType::Wrapper,
+            NodeType::CigarTobaccoProperty,
+            &[(
+                "specifications.wrapper_shade",
+                &specifications.wrapper_shade,
+            )],
+        );
     }
 
     /// Strength and flavours.
     fn experience(&mut self, product: &Product) {
         let specifications = &product.specifications;
-        let strength = first(&[
-            ("strength", &product.strength),
-            ("specifications.strength", &specifications.strength),
-        ])
-        .and_then(|strength| self.read(strength, normalize::strength));
-        if let Some(strength) = strength {
-            self.add_value(EdgeType::Experience, NodeType::CigarStrength, strength);
-        }
+        self.add_text(
+            EdgeType::Experience,
+            NodeType::CigarStrength,
+            &[
+                ("strength", &product.strength),
+                ("specifications.strength", &specifications.strength),
+            ],
+        );
 
         let flavours = specifications.flavor.iter();
         for flavour in flavours.flat_map(|text| text.split([',', ';'])) {
-            let flavour = collapse(flavour);
-            if !is_placeholder(&flavour) {
-                let flavour = normalize::capitalize(&flavour);
-                self.add_value(EdgeType::Experience, NodeType::Flavor, flavour);
+            if !is_placeholder(flavour) {
+                self.add_value(EdgeType::Experience, NodeType::Flavor, flavour.trim());
             }
         }
     }
@@ -391,11 +377,10 @@ impl Builder {
         .chain(seller_images.map(|url| ("specifications.image_urls", url)));
 
         for (field, url) in images {
-            let url = url.trim();
             if is_placeholder(url) {
                 continue;
             }
-            let image = Node::new(NodeType::Image).with("url", url);
+            let image = Node::new(NodeType::Image).with("url", url.as_str());
             if self.is_valid_media(&image) {
                 self.add(EdgeType::Media, image);
             } else {

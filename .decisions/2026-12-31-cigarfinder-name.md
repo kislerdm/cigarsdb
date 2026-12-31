@@ -1,1 +1,1 @@
-`CigarName` is `name` without a trailing pack size that the record states. A category in `brand_name` is not a brand.
+`CigarName` is the complete `name`, as sent. A category in `brand_name`, e.g. `Flavored Cigars`, is not a brand: it is reported.

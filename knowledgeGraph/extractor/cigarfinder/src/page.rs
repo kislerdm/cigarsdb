@@ -100,12 +100,6 @@ pub struct Specifications {
     /// The field `type`: the pack size, or the kind of an accessory.
     #[serde(rename = "type", deserialize_with = "text")]
     pub kind: Option<String>,
-    /// Pack size.
-    #[serde(deserialize_with = "text")]
-    pub packaging: Option<String>,
-    /// Pack size.
-    #[serde(deserialize_with = "text")]
-    pub quantity_per_packaging: Option<String>,
     /// Ring gauge.
     #[serde(deserialize_with = "text")]
     pub ring: Option<String>,

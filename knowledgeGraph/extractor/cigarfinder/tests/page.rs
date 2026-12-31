@@ -74,11 +74,6 @@ fn reads_every_field_as_often_as_the_fixture_holds_it() {
 
     assert_eq!(count(|p| p.specifications.quantity.is_some()), 5);
     assert_eq!(count(|p| p.specifications.kind.is_some()), 14);
-    assert_eq!(count(|p| p.specifications.packaging.is_some()), 1);
-    assert_eq!(
-        count(|p| p.specifications.quantity_per_packaging.is_some()),
-        1
-    );
     assert_eq!(count(|p| p.specifications.ring.is_some()), 12);
     assert_eq!(count(|p| p.specifications.length.is_some()), 12);
     assert_eq!(count(|p| p.specifications.length_unit.is_some()), 1);
@@ -139,8 +134,6 @@ fn reads_a_cigar_field_by_field() {
             specifications: Specifications {
                 quantity: None,
                 kind: text("5 Pack"),
-                packaging: text("Box of 25"),
-                quantity_per_packaging: None,
                 ring: text("50"),
                 length: text("7.25"),
                 length_unit: text("Inches"),
@@ -160,6 +153,7 @@ fn reads_a_cigar_field_by_field() {
                     "country_fltr",
                     "filler_fltr",
                     "length_fltr",
+                    "packaging",
                     "ring_fltr",
                     "strength_fltr",
                     "vitola_fltr",

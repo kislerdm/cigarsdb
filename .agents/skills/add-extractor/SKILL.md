@@ -44,7 +44,12 @@ knowledgeGraph/extractor/<source>/
 ## Mapping to the graph
 
 - Follow the README data model exactly. Each scraped page produces one `Fact` (`uuid` v7, `url`, `createdAt`, `gitSha`) linked to value nodes by the listed edge types.
-- Normalise before writing: trim, collapse whitespace, lengths in millimetres, ring gauge as an integer, prices with `originalCurrency` and `unit`. Shared normalisation belongs in an adapter crate, not in the extractor.
+- **Always preserve the original values.** Write texts exactly as the source has them: no synonyms, no change of case, nothing cut off or rephrased. Only these conversions are allowed:
+  - a text that holds a number becomes the number, e.g. ring gauge `"50"` → `50`;
+  - a text that lists several flavours, or several countries of tobacco origin, is split into one node per item;
+  - a length is converted to millimetres, because the data model has only `mm`.
+- Prices are not converted either: `v` and `originalCurrency` as in the source, and `unit` is the number of cigars that the price buys.
+- Code for these conversions that several extractors need belongs in an adapter crate, not in the extractor.
 - A missing attribute means no edge. Never write empty strings, `"N/A"` or guessed values.
 - Runs are idempotent: re-running on unchanged pages changes nothing. Attributes that disappeared are handled with the `had_` rename, and every mutation is tied to the run's `Commit` node.
 - If the source has data that the model cannot hold, stop and propose a README model change to the user.

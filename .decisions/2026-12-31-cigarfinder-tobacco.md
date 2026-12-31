@@ -1,1 +1,1 @@
-Tobacco texts: listed countries give `Country`, the rest `CigarTobaccoLeafType`. With `seed` or `sandwich` no country is taken.
+Tobacco text of listed countries only: a `Country` each, as spelled. Any other, also `Ecuador Cameroon`: one `CigarTobaccoLeafType`.

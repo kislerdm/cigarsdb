@@ -45,7 +45,7 @@ _Chat-bot_ for interactive search. For instance, the user may ask to find a stic
 C4Container
     title Data collection from the "Data SourceX" container diagram
     Container_Ext(website, "Raw Data Source X", "Website", "Contains the raw source data")
-    Container(extractor, "Collector", "GitHub Actions Runner", "Retrieves the data from a single data source, standardizes and writes them on disk.")
+    Container(extractor, "Collector", "GitHub Actions Runner", "Retrieves the data from a single data source, converts them to the data model and writes them on disk.")
     ContainerDb(sourceDb, "Data Source X", ".rl file, GitHub Actions Runner FS", "Preserves standardized data from a single data source.")
     Container(injectionRepoSync, "Synchronizer", "aws s3sync client, GitHub Actions Runner", "Sync the data with the s3 object.")
     ContainerDb(sourceDbRepo, "Data Source X", "aws s3", "Versions standardized data from a single data source.")
@@ -59,7 +59,7 @@ _Modus operandi_:
 
 1. The execution thread is started on schedule, it runs in the environment of the Ubuntu GitHub Actions runner.
 2. The `aws s3client` synchronizes the sourceX.rl from `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl` to the runner's filesystem `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
-3. The `extractor` located at `file://knowledgeGraph/extract/cigar/{{sourceX}}/` fetches raw data from the "Raw Data Source X" system, normalizes them and stores to `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
+3. The `extractor` located at `file://knowledgeGraph/extract/cigar/{{sourceX}}/` fetches raw data from the "Raw Data Source X" system, converts them to the [Data Model](#data-model) with the original values preserved, and stores to `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
 4. The `aws s3client` synchronizes the sourceX.rl from the runner's filesystem `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl` to `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl`.
 
 ### Data Vault

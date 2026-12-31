@@ -1,1 +1,1 @@
-`strength` of cigarfinder is `CigarStrength`, not `CigarBody`. `Full` is written `strong` and `Mellow` `mild`, as in the README.
+`strength` of cigarfinder is `CigarStrength`, not `CigarBody`. The value is written as sent, e.g. `Full`, or `Mellow - Medium`.

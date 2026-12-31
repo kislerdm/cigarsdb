@@ -129,11 +129,13 @@ fn unread(field: &'static str, value: &str) -> UnreadValue {
 fn every_cigar_of_the_fixture_gives_a_valid_graph() {
     let mut graphs = Vec::new();
     let mut skipped = Vec::new();
+    let mut unread_values = Vec::new();
     for product in products() {
         match to_graph(&product, &stamp()) {
             Ok(conversion) => {
                 validate(std::slice::from_ref(&conversion.graph)).unwrap();
                 graphs.push(conversion.graph);
+                unread_values.extend(conversion.unread_values);
             }
             Err(reason) => skipped.push((product.id.unwrap(), reason)),
         }
@@ -141,6 +143,7 @@ fn every_cigar_of_the_fixture_gives_a_valid_graph() {
 
     validate(&graphs).unwrap();
     assert_eq!(graphs.len(), 12);
+    assert_eq!(unread_values, [unread("brand_name", "Flavored Cigars")]);
     let accessory = NoGraph::NotACigar {
         category_id: Some(8),
     };
@@ -214,9 +217,9 @@ fn converts_a_cigar_node_by_node() {
     assert_eq!(
         edges(&graph),
         sorted(&[
-            "experience CigarStrength v=strong",
+            "experience CigarStrength v=Full",
             "id CigarBrand v=Inferno Oliva",
-            "id CigarName v=Inferno Sixty Dark Natural | Gordo",
+            "id CigarName v=Inferno Sixty Dark Natural | Gordo | Box of 20",
             "manufacturing Country v=Nicaragua",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/3817039/ci-inf-60n-20-box_openjpg.webp",
             "price Price createdAt=1798397582 originalCurrency=US cents shopName=Famous Smoke unit=20 v=10699",
@@ -224,11 +227,9 @@ fn converts_a_cigar_node_by_node() {
             "shape RingGauge v=60",
             "shape Vitola v=Gordo",
             "textInfo Description",
-            "wrapper CigarTobaccoLeafType v=Dark Natural Habano",
-            "wrapper Country v=Nicaragua",
+            "wrapper CigarTobaccoLeafType v=Dark Natural Habano (Nicaraguan)",
         ])
     );
-    // one node for the country of the cigar, and of its wrapper
     assert_eq!(graph.nodes.len(), 12);
     let price = graph.nodes.iter().find(|node| node.r#type == "Price");
     assert_eq!(price.unwrap().properties["v"], Value::Float(10_699.0));
@@ -248,7 +249,7 @@ fn leaves_out_the_placeholders_of_a_seller() {
     assert_eq!(
         edges(&graph),
         sorted(&[
-            "experience CigarStrength v=medium-to-strong",
+            "experience CigarStrength v=Medium - Full",
             "id CigarBrand v=Drew Estate",
             "id CigarName v=Drew Estate Cigars | Sweet Jane / 5 x 46",
             "manufacturing Country v=Nicaragua",
@@ -258,7 +259,7 @@ fn leaves_out_the_placeholders_of_a_seller() {
             "shape RingGauge v=46",
             "shape Vitola v=Sweet Jane",
             "textInfo Description",
-            "wrapper CigarTobaccoLeafType v=Maduro",
+            "wrapper CigarTobaccoLeafType v=Maduro (Maduro)",
         ])
     );
     assert_eq!(unread_values, []);
@@ -269,11 +270,11 @@ fn reads_the_attributes_that_only_the_specifications_hold() {
     assert_eq!(
         edges(&convert(&product(448_714)).graph),
         sorted(&[
-            "binder Country v=Nicaragua",
-            "experience CigarStrength v=medium-to-strong",
-            "filler Country v=Honduras",
+            "binder Country v=Nicaraguan",
+            "experience CigarStrength v=Medium-Full",
+            "filler Country v=Honduran",
             "id CigarBrand v=Rocky Patel Decade",
-            "id CigarName v=Rocky Patel Decade - Torpedo",
+            "id CigarName v=Rocky Patel Decade - Torpedo (Box of 20)",
             "manufacturing Country v=Honduras",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2332661/ilb-pmbx0205050-01_cu.jpg",
             "price Price createdAt=1798565465 originalCurrency=US cents shopName=Cigora unit=20 v=26899",
@@ -302,7 +303,7 @@ fn reads_flavours_and_images() {
     ];
     let mut expected = vec![
         "binder Country v=Nicaragua",
-        "experience CigarStrength v=medium",
+        "experience CigarStrength v=Medium",
         "experience Flavor v=Cocoa",
         "experience Flavor v=Creamy Spices",
         "experience Flavor v=Espresso",
@@ -310,14 +311,14 @@ fn reads_flavours_and_images() {
         "filler Country v=Nicaragua",
         "id CigarBrand v=Bond Roberts",
         "id CigarName v=Linea D No. 01 109",
-        "manufacturing Country v=Nicaragua",
+        "manufacturing Country v=nicaragua",
         "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2577743/bondroberslineadno1box.webp",
         "price Price createdAt=1798502559 originalCurrency=US cents shopName=I Heart Cigars unit=5 v=10500",
         "shape Length mm=184.15",
         "shape RingGauge v=50",
         "shape Vitola v=Petit 109",
         "textInfo Description",
-        "wrapper Country v=Honduras",
+        "wrapper Country v=Honduran",
     ];
     expected.extend(images.iter().map(String::as_str));
 
@@ -335,9 +336,9 @@ fn does_not_take_a_category_for_a_brand() {
         edges(&graph),
         sorted(&[
             "binder Country v=Mexico",
-            "experience CigarStrength v=medium",
+            "experience CigarStrength v=Medium",
             "filler Country v=Honduras",
-            "id CigarName v=Baccarat Barber Pole | Toro",
+            "id CigarName v=Baccarat Barber Pole | Toro | Box of 25",
             "manufacturing Country v=Honduras",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2463309/BCTBP5.jpg",
             "price Price createdAt=1798651708 originalCurrency=US cents shopName=JR Cigar unit=25 v=13599",
@@ -345,8 +346,7 @@ fn does_not_take_a_category_for_a_brand() {
             "shape RingGauge v=50",
             "shape Vitola v=Toro",
             "textInfo Description",
-            "wrapper CigarTobaccoLeafType v=Connecticut Broadleaf",
-            "wrapper CigarTobaccoLeafType v=Connecticut Shade",
+            "wrapper CigarTobaccoLeafType v=Connecticut Broadleaf / Connecticut Shade",
             "wrapper CigarTobaccoProperty v=EMS",
         ])
     );
@@ -359,10 +359,10 @@ fn does_not_take_the_origin_of_a_seed_for_the_origin_of_the_tobacco() {
         edges(&convert(&product(512_296)).graph),
         sorted(&[
             "binder CigarTobaccoLeafType v=Homogenized Tobacco Leaf",
-            "experience CigarStrength v=mild-to-medium",
+            "experience CigarStrength v=Mellow - Medium",
             "filler CigarTobaccoLeafType v=Caribbean Basin Cuban Seed",
             "id CigarBrand v=Al Capone Cigarillos",
-            "id CigarName v=Al Capone Cigarillos | Sweets 3",
+            "id CigarName v=Al Capone Cigarillos | Sweets 3 | 10 Packs of 10 (100 total)",
             "manufacturing Country v=Honduras",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2462582/AGAC10_carton_or.jpg",
             "price Price createdAt=1798685739 originalCurrency=US cents shopName=JR Cigar unit=100 v=7699",
@@ -376,41 +376,133 @@ fn does_not_take_the_origin_of_a_seed_for_the_origin_of_the_tobacco() {
     );
 }
 
+/// The edges of the filler that is described by the text.
+fn filler(value: &str) -> Vec<String> {
+    let product = Product {
+        filler: text(value),
+        ..cigar()
+    };
+    let conversion = convert(&product);
+    assert_eq!(conversion.unread_values, [], "{value}");
+    edges(&conversion.graph)
+        .into_iter()
+        .filter_map(|edge| edge.strip_prefix("filler ").map(str::to_owned))
+        .collect()
+}
+
 #[test]
-fn splits_the_tobaccos_into_countries_and_leaf_types() {
-    assert_eq!(
-        ends(&product(514_799), "CigarTobaccoLeafType"),
-        [
-            "binder CigarTobaccoLeafType v=Connecticut Broadleaf",
-            "wrapper CigarTobaccoLeafType v=Sumatra",
-        ]
-    );
+fn splits_a_tobacco_of_several_countries() {
     assert_eq!(
         ends(&product(514_799), "Country"),
         [
             "filler Country v=Dominican Republic",
             "filler Country v=Nicaragua",
             "manufacturing Country v=Honduras",
-            "wrapper Country v=Ecuador",
         ]
     );
-    // "Brazilian Dominican Nicaraguan"
     assert_eq!(
         ends(&product(446_719), "Country"),
         [
-            "binder Country v=Mexico",
-            "filler Country v=Brazil",
-            "filler Country v=Dominican Republic",
-            "filler Country v=Nicaragua",
+            "binder Country v=Mexican",
+            "filler Country v=Brazilian",
+            "filler Country v=Dominican",
+            "filler Country v=Nicaraguan",
             "manufacturing Country v=Dominican Republic",
-            "wrapper Country v=Ecuador",
         ]
     );
-    // "san andres maduro"
+    for value in [
+        "Honduran and Nicaraguan",
+        "Honduran, Nicaraguan",
+        "Honduran & Nicaraguan",
+        "Honduran-Nicaraguan",
+        " Honduran  Nicaraguan ",
+        "Nicaraguan/Honduran/",
+    ] {
+        assert_eq!(
+            filler(value),
+            ["Country v=Honduran", "Country v=Nicaraguan"],
+            "{value}"
+        );
+    }
+    assert_eq!(
+        filler("costa rica, U.S.A."),
+        ["Country v=U.S.A.", "Country v=costa rica"]
+    );
+}
+
+/// No country is derived from a text that names anything else, e.g. "Cuban Seed" is not grown in
+/// Cuba, and "Ecuador Cameroon" is the leaf type Cameroon, grown in Ecuador.
+#[test]
+fn keeps_every_other_tobacco_as_one_leaf_type() {
+    assert_eq!(
+        ends(&product(514_799), "CigarTobaccoLeafType"),
+        [
+            "binder CigarTobaccoLeafType v=Connecticut Broadleaf",
+            "wrapper CigarTobaccoLeafType v=Ecuador Sumatra",
+        ]
+    );
     assert_eq!(
         ends(&product(451_152), "CigarTobaccoLeafType"),
-        ["wrapper CigarTobaccoLeafType v=San Andres Maduro"]
+        ["wrapper CigarTobaccoLeafType v=san andres maduro"]
     );
+    for value in [
+        "Ecuador Cameroon",
+        "Nicaraguan Cuban Corojo",
+        "Cuban-Seed Dominican",
+        "Nicaraguan or Honduran",
+        "Nicaraguan, Honduran Ligero",
+        "Natural (N/A)",
+        "Habano  /  Corojo ",
+        "and",
+    ] {
+        assert_eq!(
+            filler(value),
+            [format!("CigarTobaccoLeafType v={value}")],
+            "{value}"
+        );
+    }
+    assert_eq!(
+        filler("Nicaragua / Cameroon"),
+        ["Country v=Cameroon", "Country v=Nicaragua"]
+    );
+}
+
+#[test]
+fn writes_texts_exactly_as_sent() {
+    let product = Product {
+        name: text(" Toro\t(Box of 25) "),
+        brand_name: text("ACID  "),
+        description: text("  A\r\n\r\ncigar.\u{a0} "),
+        shape: text("petit  corona"),
+        country: text("Estelí, nicaragua "),
+        strength: text("Mild To  medium"),
+        specifications: Specifications {
+            wrapper_shade: text(" colorado"),
+            flavor: text(" cocoa ,Creamy  Spices;, N/A"),
+            ..Specifications::default()
+        },
+        price: None,
+        ..cigar()
+    };
+
+    let conversion = convert(&product);
+
+    assert_eq!(
+        edges(&conversion.graph),
+        sorted(&[
+            "experience CigarStrength v=Mild To  medium",
+            "experience Flavor v=Creamy  Spices",
+            "experience Flavor v=cocoa",
+            "id CigarBrand v=ACID  ",
+            "id CigarName v= Toro\t(Box of 25) ",
+            "manufacturing Country v=Estelí, nicaragua ",
+            "shape Vitola v=petit  corona",
+            "textInfo Description",
+            "wrapper CigarTobaccoProperty v= colorado",
+        ])
+    );
+    assert_eq!(description(&conversion.graph), "  A\r\n\r\ncigar.\u{a0} ");
+    assert_eq!(conversion.unread_values, []);
 }
 
 #[test]
@@ -418,7 +510,7 @@ fn a_missing_attribute_gives_no_edge() {
     let product = Product {
         id: Some(1),
         category_id: Some(1),
-        name: text("  No.\t 2 "),
+        name: text("No. 2"),
         ..Product::default()
     };
 
@@ -438,8 +530,8 @@ fn a_placeholder_gives_no_edge() {
         shape: text("Assorted"),
         country: text("Not specified"),
         strength: text("n/a"),
-        wrapper: text("Various"),
-        filler: text("Manufacturer's Secret"),
+        wrapper: text(" Undisclosed "),
+        filler: text("Manufacturer's  Secret"),
         image_url: text("N/A"),
         specifications: Specifications {
             binder: text("None"),
@@ -473,6 +565,39 @@ fn a_top_level_value_wins_unless_it_is_a_placeholder() {
 
     assert_eq!(ends(&product, "RingGauge"), ["shape RingGauge v=50"]);
     assert_eq!(ends(&product, "Country"), ["manufacturing Country v=Cuba"]);
+    // the other values are not lost silently
+    assert_eq!(
+        convert(&product).unread_values,
+        [
+            unread("specifications.ring", "52"),
+            unread("specifications.origin", "Peru"),
+        ]
+    );
+}
+
+#[test]
+fn a_record_with_two_pack_sizes_gives_no_price() {
+    let mut product = cigar();
+    product.specifications.kind = text("25 Pack"); // the same as "Box of 25"
+    assert_eq!(ends(&product, "Price").len(), 1);
+    assert_eq!(convert(&product).unread_values, []);
+
+    product.specifications.kind = text("Premium"); // not a pack size
+    assert_eq!(ends(&product, "Price").len(), 1);
+    assert_eq!(
+        convert(&product).unread_values,
+        [unread("specifications.type", "Premium")]
+    );
+
+    product.specifications.kind = text("5 Pack");
+    assert_eq!(ends(&product, "Price"), [""; 0]);
+    assert_eq!(
+        convert(&product).unread_values,
+        [
+            unread("specifications.type", "5 Pack"),
+            unread("price", "1050"),
+        ]
+    );
 }
 
 #[test]
@@ -503,6 +628,13 @@ fn a_price_requires_an_amount_a_seller_a_time_and_a_pack_size() {
     assert_eq!(ends(&cigar(), "Price").len(), 1);
     for product in incomplete {
         assert_eq!(ends(&product, "Price"), [""; 0], "{product:?}");
+        // a price that is not stored is not lost silently
+        let lost = product.price.filter(|&price| price > 0);
+        let lost: Vec<_> = lost
+            .map(|price| unread("price", &price.to_string()))
+            .into_iter()
+            .collect();
+        assert_eq!(convert(&product).unread_values, lost, "{product:?}");
     }
 }
 
@@ -545,7 +677,10 @@ fn reads_the_number_of_cigars() {
     ] {
         assert_eq!(
             unit(quantity),
-            (None, vec![unread("quantity", quantity)]),
+            (
+                None,
+                vec![unread("quantity", quantity), unread("price", "1050")]
+            ),
             "{quantity}"
         );
     }
@@ -562,8 +697,8 @@ fn reports_the_time_and_the_amount_that_cannot_be_read() {
     assert_eq!(
         convert(&product).unread_values,
         [
-            unread("price", &u64::MAX.to_string()),
             unread("refreshed_at", "2026-12-27 18:53"),
+            unread("price", &u64::MAX.to_string()),
         ]
     );
 }
@@ -609,9 +744,20 @@ fn converts_the_length_by_its_unit() {
     assert_eq!(length("15.24", Some("CM")), mm(152.4));
     assert_eq!(
         length("6", Some("gauge")),
-        (None, vec![unread("specifications.length_unit", "gauge")])
+        (
+            None,
+            vec![
+                unread("specifications.length_unit", "gauge"),
+                unread("length", "6"),
+            ]
+        )
     );
-    for value in ["6 1/2", "5-6", "0", "-6", "1e3", "inf"] {
+    // no cigar has these lengths, so the unit is another one than the record tells
+    assert_eq!(
+        length("7.25", Some("mm")),
+        (None, vec![unread("length", "7.25")])
+    );
+    for value in ["152", "15.2", "6 1/2", "5-6", "0", "-6", "1e3", "inf"] {
         assert_eq!(
             length(value, None),
             (None, vec![unread("length", value)]),
@@ -624,8 +770,8 @@ fn converts_the_length_by_its_unit() {
 fn reports_the_values_that_cannot_be_read() {
     let product = Product {
         ring: text("50-52"),
-        strength: text("Full Bodied"),
         image_url: text("/uploads/1.jpg"),
+        link_to_image: text(" https://example.com/1.jpg"),
         ..cigar()
     };
 
@@ -635,51 +781,27 @@ fn reports_the_values_that_cannot_be_read() {
         conversion.unread_values,
         [
             unread("ring", "50-52"),
-            unread("strength", "Full Bodied"),
             unread("image_url", "/uploads/1.jpg"),
+            unread("link_to_image", " https://example.com/1.jpg"),
         ]
     );
     assert_eq!(conversion.graph.nodes.len(), 3); // Fact, CigarName, Price
 }
 
 #[test]
-fn removes_the_pack_size_that_the_record_states_from_the_name() {
-    let name = |name: &str, quantity: &str| {
-        let product = Product {
-            name: text(name),
-            quantity: text(quantity),
-            ..cigar()
-        };
-        ends(&product, "CigarName").join("")
-    };
-
-    assert_eq!(
-        name("Decade - Toro (Box of 20)", "box of 20"),
-        "id CigarName v=Decade - Toro"
-    );
-    assert_eq!(name("Robusto 20 Pack", "20 Pack"), "id CigarName v=Robusto");
-    // a bare number may be a part of the name
-    assert_eq!(name("Undercrown 5", "5"), "id CigarName v=Undercrown 5");
-    assert_eq!(
-        name("Sweet Jane / 5 x 46", "Box of 24"),
-        "id CigarName v=Sweet Jane / 5 x 46"
-    );
-    assert_eq!(name("Box of 24", "Box of 24"), "");
-}
-
-#[test]
 fn keeps_one_node_and_edge_of_equal_ones() {
     let product = Product {
         image_url: text("https://example.com/1.jpg"),
-        link_to_image: text(" https://example.com/1.jpg "),
-        wrapper: text("Maduro (Maduro)"),
+        link_to_image: text("https://example.com/1.jpg"),
+        country: text("Nicaragua"),
+        wrapper: text("Nicaragua / Nicaragua"),
         ..cigar()
     };
 
     let graph = convert(&product).graph;
 
-    assert_eq!(graph.nodes.len(), 5); // Fact, CigarName, Price, CigarTobaccoLeafType, Image
-    assert_eq!(graph.edges.len(), 4);
+    assert_eq!(graph.nodes.len(), 5); // Fact, CigarName, Price, Country, Image
+    assert_eq!(graph.edges.len(), 5); // `manufacturing`, and one `wrapper`, to the country
 }
 
 #[test]
@@ -734,16 +856,6 @@ fn gives_no_graph_that_breaks_the_data_model() {
         to_graph(&cigar(), &stamp),
         Err(NoGraph::Invalid(ValidationError::Node { .. }))
     ));
-}
-
-#[test]
-fn collapses_the_whitespace_of_texts() {
-    let product = Product {
-        description: text("  A\r\n\r\ncigar.\u{a0} "),
-        ..cigar()
-    };
-
-    assert_eq!(description(&convert(&product).graph), "A cigar.");
 }
 
 #[test]

@@ -1,0 +1,14 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-opus
+- level: xhigh
+- summary:
+  - task `extractor`, reviewed step 2 (`4fa2f55a3`), and applied the user's rule of the same day: original values are preserved. The step does not have to be redone.
+  - removed by the rule: synonyms of the strength, canonical country names, capitalisation, collapsed whitespace, the cut of the pack size from the name, the split of tobaccos into country and leaf type. `src/normalize.rs` is now `src/values.rs`: it recognises, splits and reads numbers only.
+  - fixed: "152" without a unit became 3860.8 mm, now lengths out of 50 to 300 mm are reported; two different pack sizes in a record gave a price anyway; a price without a pack size, seller or time, a `specifications` value that differs from the top-level one, and `packaging` and `quantity_per_packaging` were lost silently; "Ecuador Cameroon" gave the country Cameroon.
+  - step 3: `unread_values` now has `price` for every price that is not stored. Expect many of "Single": it is not read, no record of the fixture has it. Extend `values::cigar_count` by what the log of the first run shows.
+  - step 3: `NoGraph::NotACigar` has only the id of the category. Log the number of skipped records per `category_title`, so that an unseen category of cigars is noticed.
+  - step 3: still valid from the worker: a new `Stamp.uuid` per record, deduplicate by `id` before `Write`, `category_id=1` of the paging query leaves out category 3.
+  - consequence of the rule: "Nicaragua", "nicaragua" and "Nicaraguan" are three `Country` nodes. Search and merge across spellings need a mapping elsewhere.
+  - open, for the orchestrator: the comment of `CigarStrength` in `README.md` lists values that sellers do not use, e.g. it has "strong", not "Full".
+  - do differently: compare every value that a function drops with what it reports, and try the formats of other sellers, not only those of the fixture.
