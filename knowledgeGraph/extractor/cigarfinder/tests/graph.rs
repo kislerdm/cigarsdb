@@ -222,7 +222,7 @@ fn converts_a_cigar_node_by_node() {
             "id CigarName v=Inferno Sixty Dark Natural | Gordo | Box of 20",
             "manufacturing Country v=Nicaragua",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/3817039/ci-inf-60n-20-box_openjpg.webp",
-            "price Price createdAt=1798397582 originalCurrency=US cents shopName=Famous Smoke unit=20 v=10699",
+            "price Price lastCheckedAt=1798397582 originalCurrency=US cents shopName=Famous Smoke unit=20 v=10699",
             "shape Length mm=152.4",
             "shape RingGauge v=60",
             "shape Vitola v=Gordo",
@@ -254,7 +254,7 @@ fn leaves_out_the_placeholders_of_a_seller() {
             "id CigarName v=Drew Estate Cigars | Sweet Jane / 5 x 46",
             "manufacturing Country v=Nicaragua",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2836738/--DWSJ.png",
-            "price Price createdAt=1798724002 originalCurrency=US cents shopName=Cigars.com unit=24 v=20699",
+            "price Price lastCheckedAt=1798724002 originalCurrency=US cents shopName=Cigars.com unit=24 v=20699",
             "shape Length mm=127",
             "shape RingGauge v=46",
             "shape Vitola v=Sweet Jane",
@@ -277,7 +277,7 @@ fn reads_the_attributes_that_only_the_specifications_hold() {
             "id CigarName v=Rocky Patel Decade - Torpedo (Box of 20)",
             "manufacturing Country v=Honduras",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2332661/ilb-pmbx0205050-01_cu.jpg",
-            "price Price createdAt=1798565465 originalCurrency=US cents shopName=Cigora unit=20 v=26899",
+            "price Price lastCheckedAt=1798565465 originalCurrency=US cents shopName=Cigora unit=20 v=26899",
             "shape Length mm=165.1",
             "shape RingGauge v=52",
             "shape Vitola v=Torpedo",
@@ -313,7 +313,7 @@ fn reads_flavours_and_images() {
         "id CigarName v=Linea D No. 01 109",
         "manufacturing Country v=nicaragua",
         "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2577743/bondroberslineadno1box.webp",
-        "price Price createdAt=1798502559 originalCurrency=US cents shopName=I Heart Cigars unit=5 v=10500",
+        "price Price lastCheckedAt=1798502559 originalCurrency=US cents shopName=I Heart Cigars unit=5 v=10500",
         "shape Length mm=184.15",
         "shape RingGauge v=50",
         "shape Vitola v=Petit 109",
@@ -341,7 +341,7 @@ fn does_not_take_a_category_for_a_brand() {
             "id CigarName v=Baccarat Barber Pole | Toro | Box of 25",
             "manufacturing Country v=Honduras",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2463309/BCTBP5.jpg",
-            "price Price createdAt=1798651708 originalCurrency=US cents shopName=JR Cigar unit=25 v=13599",
+            "price Price lastCheckedAt=1798651708 originalCurrency=US cents shopName=JR Cigar unit=25 v=13599",
             "shape Length mm=152.4",
             "shape RingGauge v=50",
             "shape Vitola v=Toro",
@@ -365,7 +365,7 @@ fn does_not_take_the_origin_of_a_seed_for_the_origin_of_the_tobacco() {
             "id CigarName v=Al Capone Cigarillos | Sweets 3 | 10 Packs of 10 (100 total)",
             "manufacturing Country v=Honduras",
             "media Image url=https://cigar-dev.s3.amazonaws.com/uploads/attachment/2462582/AGAC10_carton_or.jpg",
-            "price Price createdAt=1798685739 originalCurrency=US cents shopName=JR Cigar unit=100 v=7699",
+            "price Price lastCheckedAt=1798685739 originalCurrency=US cents shopName=JR Cigar unit=100 v=7699",
             "shape Length mm=82.55",
             "shape RingGauge v=20",
             "shape Vitola v=Sweets 3",
@@ -777,7 +777,9 @@ fn the_time_of_a_price_respects_its_offset() {
 
     assert_eq!(
         ends(&product, "Price"),
-        ["price Price createdAt=1798397582 originalCurrency=US cents shopName=Shop unit=25 v=1050"]
+        [
+            "price Price lastCheckedAt=1798397582 originalCurrency=US cents shopName=Shop unit=25 v=1050"
+        ]
     );
 }
 

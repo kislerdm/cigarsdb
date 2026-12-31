@@ -206,8 +206,8 @@ impl Builder {
         );
     }
 
-    /// The price, dated by the latest update of the offer: repeated runs give the same node, and
-    /// every update adds to the price history.
+    /// The price, checked at the time of the latest update of the offer: an unchanged price gives
+    /// the same node, and a changed one adds to the price history.
     fn price(&mut self, product: &Product) {
         let time = self.read(
             &[("refreshed_at", &product.refreshed_at)],
@@ -235,7 +235,7 @@ impl Builder {
                 let price = Node::new(NodeType::Price)
                     .with("v", f64::from(amount))
                     .with("originalCurrency", CURRENCY)
-                    .with("createdAt", time)
+                    .with("lastCheckedAt", time)
                     .with("shopName", seller)
                     .with("unit", i64::from(unit));
                 self.add(EdgeType::Price, price);

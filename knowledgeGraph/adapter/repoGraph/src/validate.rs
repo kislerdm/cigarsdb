@@ -9,7 +9,7 @@ use uuid::{Uuid, Variant, Version};
 use crate::error::{EdgeError, GraphError, NodeError, ValidationError};
 use crate::graph::{Edge, Graph, Node, Value};
 use crate::model::{
-    EdgeType, IDF, Key, NodeType, PropertyType, is_edge_allowed, is_system_edge, is_system_node,
+    EdgeType, IDF, NodeType, PropertyType, is_edge_allowed, is_system_edge, is_system_node,
 };
 
 /// Verifies that all graphs follow the data model.
@@ -152,21 +152,20 @@ fn check_node(node: &Node) -> Result<NodeType, NodeError> {
     Ok(node_type)
 }
 
-/// Verifies that the nodes with the same `idf` agree on the property that is updated on merge.
+/// Verifies that the nodes with the same type and `idf` have the same properties.
 ///
-/// Otherwise they would update each other every time the same input is written.
+/// Otherwise only one of the values could be stored, and the others would be lost silently.
 fn check_conflicts(graphs: &[ValidGraph<'_>]) -> Result<(), ValidationError> {
     let mut first_nodes = HashMap::new();
     for (graph_index, graph) in graphs.iter().enumerate() {
         for (node_index, node) in graph.nodes.iter().enumerate() {
-            let Some(property) = node.node_type.updatable_property() else {
-                continue;
-            };
-            let value = node.properties.get(property);
-            let &mut (first_graph, first_node, first_value) = first_nodes
-                .entry(node.idf.as_str())
-                .or_insert((graph_index, node_index, value));
-            if value != first_value {
+            let &mut (first_graph, first_node, first) = first_nodes
+                .entry((node.node_type, node.idf.as_str()))
+                .or_insert((graph_index, node_index, node.properties));
+            let mut properties = node.node_type.properties().iter().map(|p| p.name);
+            if let Some(property) =
+                properties.find(|&name| node.properties.get(name) != first.get(name))
+            {
                 return Err(ValidationError::Node {
                     graph: graph_index,
                     node: node_index,
@@ -270,28 +269,30 @@ fn calculate_idf(
     node_type: NodeType,
     facts: Option<&BTreeSet<usize>>,
 ) -> Result<String, NodeError> {
-    let (owner, names) = match node_type.key() {
-        Key::Own(names) => (node, names),
-        Key::Fact(names) => {
-            let mut facts = facts.into_iter().flatten();
-            match (facts.next(), facts.count()) {
-                (Some(&fact), 0) => (&graph.nodes[fact], names),
-                (first, rest) => {
-                    return Err(NodeError::NotOneFact {
-                        facts: usize::from(first.is_some()) + rest,
-                    });
-                }
+    let key = node_type.key();
+    let mut idf = node_type.to_string();
+    let mut append = |owner: &Node, names: &[&'static str]| {
+        for &property in names {
+            let value = owner
+                .properties
+                .get(property)
+                .ok_or(NodeError::MissingProperty { property })?;
+            idf.push_str(&value.to_string());
+        }
+        Ok(())
+    };
+    if !key.fact.is_empty() {
+        let mut facts = facts.into_iter().flatten();
+        match (facts.next(), facts.count()) {
+            (Some(&fact), 0) => append(&graph.nodes[fact], key.fact)?,
+            (first, rest) => {
+                return Err(NodeError::NotOneFact {
+                    facts: usize::from(first.is_some()) + rest,
+                });
             }
         }
-    };
-    let mut idf = node_type.to_string();
-    for &property in names {
-        let value = owner
-            .properties
-            .get(property)
-            .ok_or(NodeError::MissingProperty { property })?;
-        idf.push_str(&value.to_string());
     }
+    append(node, key.own)?;
     Ok(idf)
 }
 
@@ -300,7 +301,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::fixtures::graph;
+    use crate::fixtures::{graph, variants};
     use crate::model::EDGES;
 
     #[test]
@@ -359,6 +360,40 @@ mod tests {
         }
     }
 
+    /// Every property that does not identify the node, of every type, changed or missing.
+    #[test]
+    fn conflicting_nodes_are_rejected() {
+        for &(from, edge_type, ends) in EDGES {
+            for &to in ends {
+                let (first, idfs) = graph(from, edge_type, to);
+                for (index, node) in first.nodes.iter().enumerate() {
+                    for (property, variant) in variants(node.r#type.parse().unwrap()) {
+                        let mut second = first.clone();
+                        second.nodes[index] = variant;
+                        let conflict = ValidationError::Node {
+                            graph: 1,
+                            node: index,
+                            node_type: node.r#type.clone(),
+                            reason: NodeError::Conflict {
+                                property,
+                                idf: idfs[index].clone(),
+                                graph: 0,
+                                node: index,
+                            },
+                        };
+                        // The missing property is found on either side.
+                        for input in [[&first, &second], [&second, &first]] {
+                            let error = check(&input.map(Clone::clone)).unwrap_err();
+                            assert_eq!(error, conflict);
+                        }
+                        assert!(check(&[first.clone(), first.clone()]).is_ok());
+                        assert!(check(&[second.clone(), second]).is_ok());
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn idf_does_not_depend_on_the_other_properties() {
         let idf = |v: &str, info: Option<&str>| {
@@ -369,10 +404,13 @@ mod tests {
             if let Some(info) = info {
                 media.nodes[1] = media.nodes[1].clone().with("info", info);
             }
-            let input = [text, media];
+            let (mut price, _) = graph(NodeType::Fact, EdgeType::Price, NodeType::Price);
+            let time = i64::try_from(v.len()).unwrap();
+            price.nodes[1] = price.nodes[1].clone().with("lastCheckedAt", time);
+            let input = [text, media, price];
             let valid = check(&input).unwrap();
-            [valid[0].nodes[1].idf.clone(), valid[1].nodes[1].idf.clone()]
+            [0, 1, 2].map(|i| valid[i].nodes[1].idf.clone())
         };
-        assert_eq!(idf("old", None), idf("new", Some("front")));
+        assert_eq!(idf("old", None), idf("newer", Some("front")));
     }
 }

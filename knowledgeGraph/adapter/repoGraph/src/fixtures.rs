@@ -1,7 +1,7 @@
 //! Valid graphs for the unit tests.
 
-use crate::graph::{Graph, Node};
-use crate::model::{EdgeType, NodeType};
+use crate::graph::{Graph, Node, Value};
+use crate::model::{EdgeType, NodeType, PropertyType};
 
 pub(crate) const URL: &str = "https://example.com/cigars#1";
 
@@ -24,10 +24,10 @@ pub(crate) fn node(node_type: NodeType) -> (Node, String) {
         NodeType::Price => (
             node.with("v", 12.5)
                 .with("originalCurrency", "EUR")
-                .with("createdAt", 1_767_139_200_i64)
+                .with("lastCheckedAt", 1_767_139_200_i64)
                 .with("shopName", "Shop")
                 .with("unit", 20),
-            "Shop12.5EUR201767139200",
+            "https://example.com/cigars#1Shop12.5EUR20",
         ),
         NodeType::Length => (node.with("mm", 152.4), "152.4"),
         NodeType::RingGauge => (node.with("v", 50), "50"),
@@ -38,6 +38,32 @@ pub(crate) fn node(node_type: NodeType) -> (Node, String) {
         _ => (node.with("v", " Eladio Díaz"), " Eladio Díaz"),
     };
     (node, format!("{node_type}{key}"))
+}
+
+/// The nodes with the same `idf` as the one of [`node`], and another set of properties: every
+/// property that does not identify the node is changed, and removed if it is optional.
+pub(crate) fn variants(node_type: NodeType) -> Vec<(&'static str, Node)> {
+    let (node, _) = node(node_type);
+    let mut variants = vec![];
+    for property in node_type.properties() {
+        if node_type.key().own.contains(&property.name) {
+            continue;
+        }
+        let other: Value = match property.value_type {
+            PropertyType::String => "other".into(),
+            PropertyType::Url => "https://example.com/other".into(),
+            PropertyType::UuidV7 => "019b7a2c-5d1e-7c3a-9f00-ffffffffffff".into(),
+            PropertyType::Int => 1.into(),
+            PropertyType::Float => 0.5.into(),
+        };
+        variants.push((property.name, node.clone().with(property.name, other)));
+        if property.optional {
+            let mut without = node.clone();
+            without.properties.remove(property.name);
+            variants.push((property.name, without));
+        }
+    }
+    variants
 }
 
 /// The smallest valid graph with the edge as the last one, and the expected `idf` values.

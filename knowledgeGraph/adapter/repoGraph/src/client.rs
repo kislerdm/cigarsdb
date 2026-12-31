@@ -24,12 +24,16 @@ const IN_MEMORY: &str = ":memory:";
 pub trait GraphRepository: Send + Sync {
     /// Merges all graphs in a single transaction, or none of them.
     ///
+    /// The nodes are merged by their type and `idf`: a new one is created, and a stored one gets
+    /// the properties of the input. A property that the input does not have is removed.
+    ///
     /// Repeating the call with the same input changes nothing.
     ///
     /// # Errors
     ///
-    /// Returns [`WriteError::Invalid`] if a graph does not follow the data model, and
-    /// [`WriteError::Storage`] if the database fails.
+    /// Returns [`WriteError::Invalid`] if a graph does not follow the data model, or two nodes
+    /// with the same type and `idf` have different properties, and [`WriteError::Storage`] if the
+    /// database fails.
     fn write(&self, graphs: &[Graph]) -> Result<(), WriteError>;
 }
 
@@ -107,7 +111,7 @@ type EdgeKind = (NodeType, EdgeType, NodeType);
 /// `idf` of the start and end nodes.
 type Ends<'a> = (&'a str, &'a str);
 
-/// The distinct nodes and edges of all graphs. The first of the nodes with the same `idf` wins.
+/// The distinct nodes and edges of all graphs. The nodes with the same type and `idf` are equal.
 ///
 /// The sets are ordered, so that the same input is always written in the same order.
 #[derive(Default)]
@@ -141,7 +145,7 @@ impl<'a> Input<'a> {
 #[derive(Default)]
 struct Changes<'a> {
     created: BTreeMap<NodeType, Vec<&'a ValidNode<'a>>>,
-    updated: BTreeMap<(NodeType, &'static str), Vec<(&'a str, &'a Value)>>,
+    updated: BTreeMap<NodeType, Vec<&'a ValidNode<'a>>>,
     edges: BTreeMap<EdgeKind, Vec<Ends<'a>>>,
 }
 
@@ -243,8 +247,8 @@ impl Store {
         for (&label, nodes) in &changes.created {
             self.create_nodes(run_id, label, nodes)?;
         }
-        for (&(label, property), values) in &changes.updated {
-            self.update_nodes(run_id, label, property, values)?;
+        for (&label, nodes) in &changes.updated {
+            self.update_nodes(run_id, label, nodes)?;
         }
         // The edges are not recorded against the commit: `edgeCreated` exists in the vault only.
         for (&kind, edges) in &changes.edges {
@@ -259,18 +263,12 @@ impl Store {
         for (&label, nodes) in &input.nodes {
             let stored = self.find_nodes(label, nodes.keys())?;
             for (&idf, &node) in nodes {
-                let Some(properties) = stored.get(idf) else {
-                    changes.created.entry(label).or_default().push(node);
-                    continue;
+                let target = match stored.get(idf) {
+                    None => &mut changes.created,
+                    Some(properties) if *properties != db_properties(node) => &mut changes.updated,
+                    Some(_) => continue,
                 };
-                // The absent value keeps the stored one.
-                if let Some(property) = label.updatable_property()
-                    && let Some(value) = node.properties.get(property)
-                    && properties.get(property) != Some(&db_value(value))
-                {
-                    let updated = changes.updated.entry((label, property)).or_default();
-                    updated.push((idf, value));
-                }
+                target.entry(label).or_default().push(node);
             }
         }
         for (&kind, edges) in &input.edges {
@@ -289,7 +287,7 @@ impl Store {
         &mut self,
         label: NodeType,
         idfs: impl Iterator<Item = &'a &'a str>,
-    ) -> Result<BTreeMap<String, BTreeMap<String, DbValue>>, WriteError> {
+    ) -> Result<BTreeMap<String, DbValue>, WriteError> {
         let rows = self.run(
             "read the stored nodes",
             &FIND_NODES.replace("{label}", label.as_str()),
@@ -298,10 +296,7 @@ impl Store {
         Ok(rows
             .into_iter()
             .filter_map(|row| match row.as_slice() {
-                [DbValue::String(idf), DbValue::Map(properties)] => {
-                    let properties = properties.iter().map(|(k, v)| (k.clone(), v.clone()));
-                    Some((idf.to_string(), properties.collect()))
-                }
+                [DbValue::String(idf), properties] => Some((idf.to_string(), properties.clone())),
                 _ => None,
             })
             .collect())
@@ -348,22 +343,10 @@ impl Store {
         label: NodeType,
         nodes: &[&ValidNode<'_>],
     ) -> Result<(), WriteError> {
-        let rows = nodes.iter().map(|node| {
-            let properties = node.properties.iter();
-            map([
-                (IDF, text(&node.idf)),
-                (
-                    "properties",
-                    map(properties.map(|(name, value)| (name.as_str(), db_value(value)))),
-                ),
-                ("identifier", self.clock.identifier()),
-            ])
-        });
-        let rows = list(rows);
         self.run(
             "write the nodes",
             &CREATE_NODES.replace("{label}", label.as_str()),
-            [("runID", text(run_id)), ("rows", rows)],
+            [("runID", text(run_id)), ("rows", self.node_rows(nodes))],
         )?;
         Ok(())
     }
@@ -372,25 +355,26 @@ impl Store {
         &mut self,
         run_id: &str,
         label: NodeType,
-        property: &'static str,
-        values: &[(&str, &Value)],
+        nodes: &[&ValidNode<'_>],
     ) -> Result<(), WriteError> {
-        let rows = values.iter().map(|&(idf, value)| {
-            map([
-                (IDF, text(idf)),
-                ("value", db_value(value)),
-                ("identifier", self.clock.identifier()),
-            ])
-        });
-        let rows = list(rows);
         self.run(
             "update the nodes",
-            &UPDATE_NODES
-                .replace("{label}", label.as_str())
-                .replace("{property}", property),
-            [("runID", text(run_id)), ("rows", rows)],
+            &UPDATE_NODES.replace("{label}", label.as_str()),
+            [("runID", text(run_id)), ("rows", self.node_rows(nodes))],
         )?;
         Ok(())
+    }
+
+    /// The parameter `rows` of the queries that write the nodes. `identifier` is the one of the
+    /// edge between the commit and the node.
+    fn node_rows(&self, nodes: &[&ValidNode<'_>]) -> DbValue {
+        list(nodes.iter().map(|node| {
+            map([
+                (IDF, text(&node.idf)),
+                ("properties", db_properties(node)),
+                ("identifier", self.clock.identifier()),
+            ])
+        }))
     }
 
     fn create_edges(&mut self, kind: EdgeKind, edges: &[Ends<'_>]) -> Result<(), WriteError> {
@@ -424,8 +408,8 @@ impl Store {
     }
 }
 
-// The queries. `{label}`, `{from}`, `{type}`, `{to}` and `{property}` cannot be parameters: they
-// are replaced with the names from `NodeType`, `EdgeType` and `NodeType::updatable_property` only.
+// The queries. `{label}`, `{from}`, `{type}` and `{to}` cannot be parameters: they are replaced
+// with the names from `NodeType` and `EdgeType` only. `row.properties` contain `idf`.
 
 const FIND_NODES: &str = "UNWIND $idfs AS idf
     MATCH (n:{label} {idf: idf})
@@ -443,19 +427,21 @@ const MERGE_COMMIT: &str = "MERGE (c:Commit {idf: $runID})
 const CREATE_NODES: &str = "UNWIND $rows AS row
     MATCH (c:Commit {idf: $runID})
     MERGE (n:{label} {idf: row.idf})
-    ON CREATE SET n += row.properties
+    ON CREATE SET n = row.properties
     MERGE (n)<-[r:nodeCreated]-(c)
     ON CREATE SET r.identifier = row.identifier";
 
-/// The properties are copied to `nodeUpdated` before the last clause changes the node. An
-/// unchanged node is skipped, so that repeating the query does not record it again.
+/// The properties are copied to `nodeUpdated` before the last clause replaces them, which removes
+/// the ones that the input does not have. An unchanged node is skipped, so that repeating the
+/// query does not record it again. Every update has its own edge, hence `CREATE`: a `MERGE` would
+/// read all the edges of the commit for each node that was updated before.
 const UPDATE_NODES: &str = "UNWIND $rows AS row
     MATCH (c:Commit {idf: $runID})
     MATCH (n:{label} {idf: row.idf})
-    WHERE n.{property} IS NULL OR n.{property} <> row.value
-    MERGE (n)<-[r:nodeUpdated {identifier: row.identifier}]-(c)
-    ON CREATE SET r += properties(n)
-    SET n.{property} = row.value";
+    WHERE properties(n) <> row.properties
+    CREATE (n)<-[r:nodeUpdated {identifier: row.identifier}]-(c)
+    SET r += properties(n)
+    SET n = row.properties";
 
 const CREATE_EDGES: &str = "UNWIND $rows AS row
     MATCH (a:{from} {idf: row.from})
@@ -484,6 +470,14 @@ fn map<'a>(entries: impl IntoIterator<Item = (&'a str, DbValue)>) -> DbValue {
         .map(|(name, value)| (name.to_owned(), value))
         .collect();
     DbValue::Map(std::sync::Arc::new(entries.into()))
+}
+
+/// All properties of the node as they are stored, including `idf`.
+fn db_properties(node: &ValidNode<'_>) -> DbValue {
+    let properties = node.properties.iter();
+    map(properties
+        .map(|(name, value)| (name.as_str(), db_value(value)))
+        .chain([(IDF, text(&node.idf))]))
 }
 
 fn db_value(value: &Value) -> DbValue {

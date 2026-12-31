@@ -1,1 +1,1 @@
-`Fact` is merged by `url`, unique per item (`#fragment`), and keeps its original `uuid`, `createdAt` and `gitSha`.
+`Fact` is identified by `url`, unique per item: a page with several items adds a `#fragment`.

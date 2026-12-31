@@ -50,10 +50,11 @@ knowledgeGraph/extractor/<source>/
   - a tobacco text of nothing but countries, separated by spaces, punctuation or "and", is split into one `Country` per item, e.g. `"Ecuador Cameroon"` → `"Ecuador"` and `"Cameroon"`. Adjectives count, and stay as spelled: `"Nicaraguan"`;
   - a tobacco text that holds anything else, e.g. `"Ecuador Habano"`, stays whole and unchanged as one `CigarTobaccoLeafType`, and each country named in it, here `"Ecuador"`, also gives a `Country`. Here only names count, as whole words, not adjectives: `"Habano (Nicaraguan)"` gives no `Country`. Neither does a text with "seed" or "sandwich": it names the origin of the seed, or the style;
   - a length is converted to millimetres, because the data model has only `mm`.
-- Prices are not converted either: `v` and `originalCurrency` as in the source, and `unit` is the number of cigars that the price buys.
+- Prices are not converted either: `v` and `originalCurrency` as in the source, and `unit` is the number of cigars that the price buys. Connect every `Price` to exactly one `Fact`. A changed price becomes a new node next to the old ones without any action of the extractor.
 - Code for these conversions that several extractors need belongs in an adapter crate, not in the extractor.
 - A missing attribute means no edge. Never write empty strings, `"N/A"` or guessed values.
-- Runs are idempotent: re-running on unchanged pages changes nothing. Attributes that disappeared are handled with the `had_` rename, and every mutation is tied to the run's `Commit` node.
+- One `Write` must not contain two nodes with the same type and `idf` but different properties, e.g. two `Fact` nodes with the same `url`: the whole call is rejected. Remove the duplicates of an item before the call.
+- `Write` is idempotent: repeating it with the same graphs changes nothing. A new run on unchanged pages adds no nodes except its `Commit`: it updates the properties of the run, i.e. `uuid`, `createdAt` and `gitSha` of `Fact` and `lastCheckedAt` of `Price`, and a property that is not written is removed from the stored node. Attributes that disappeared are handled with the `had_` rename, and every mutation is tied to the run's `Commit` node.
 - If the source has data that the model cannot hold, stop and propose a README model change to the user.
 
 ## Tests (write first)
@@ -61,7 +62,7 @@ knowledgeGraph/extractor/<source>/
 - Each fixture detail page → asserted record, field by field.
 - Listing fixture → asserted detail URLs and next page.
 - A page with missing attributes → no edges for them, no panic.
-- End to end with fixtures and an in-memory graph: run twice and assert that the second run creates nothing.
+- End to end with fixtures and an in-memory graph: write the same graphs twice and assert that the second call changes nothing.
 
 ## Wiring
 

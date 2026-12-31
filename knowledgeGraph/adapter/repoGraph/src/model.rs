@@ -187,11 +187,19 @@ const fn optional(name: &'static str, value_type: PropertyType) -> Property {
 
 /// The values that identify a node, in the order of their concatenation in `idf`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Key {
+pub(crate) struct Key {
+    /// The properties of the only `Fact` the node is connected to. Empty if it does not depend on
+    /// a `Fact`.
+    pub(crate) fact: &'static [&'static str],
     /// The node's own properties.
-    Own(&'static [&'static str]),
-    /// The properties of the only `Fact` the node is connected to.
-    Fact(&'static [&'static str]),
+    pub(crate) own: &'static [&'static str],
+}
+
+const fn own(names: &'static [&'static str]) -> Key {
+    Key {
+        fact: &[],
+        own: names,
+    }
 }
 
 impl NodeType {
@@ -212,7 +220,7 @@ impl NodeType {
         const PRICE: &[Property] = &[
             required("v", PropertyType::Float),
             required("originalCurrency", PropertyType::String),
-            required("createdAt", PropertyType::Int),
+            required("lastCheckedAt", PropertyType::Int),
             required("shopName", PropertyType::String),
             required("unit", PropertyType::Int),
         ];
@@ -258,25 +266,21 @@ impl NodeType {
 
     pub(crate) const fn key(self) -> Key {
         match self {
-            Self::Fact | Self::Image | Self::Video => Key::Own(&["url"]),
-            Self::Description | Self::Review => Key::Fact(&["url"]),
-            Self::Price => Key::Own(&["shopName", "v", "originalCurrency", "unit", "createdAt"]),
-            Self::Length => Key::Own(&["mm"]),
+            Self::Fact | Self::Image | Self::Video => own(&["url"]),
+            Self::Description | Self::Review => Key {
+                fact: &["url"],
+                own: &[],
+            },
+            Self::Price => Key {
+                fact: &["url"],
+                own: &["shopName", "v", "originalCurrency", "unit"],
+            },
+            Self::Length => own(&["mm"]),
             Self::CigarBoxpressed
             | Self::CigarShortfiller
             | Self::Discontinued
-            | Self::Flavored => Key::Own(&[]),
-            _ => Key::Own(&["v"]),
-        }
-    }
-
-    /// The property that is updated when the node is merged into the existing one. All other
-    /// properties keep their original values.
-    pub(crate) const fn updatable_property(self) -> Option<&'static str> {
-        match self {
-            Self::Description | Self::Review => Some("v"),
-            Self::Image | Self::Video => Some("info"),
-            _ => None,
+            | Self::Flavored => own(&[]),
+            _ => own(&["v"]),
         }
     }
 }
@@ -465,34 +469,15 @@ mod tests {
     #[test]
     fn keys_are_required_properties() {
         for node_type in NodeType::ALL {
-            let (owner, names) = match node_type.key() {
-                Key::Own(names) => (*node_type, names),
-                Key::Fact(names) => (NodeType::Fact, names),
-            };
-            for name in names {
-                assert!(
-                    owner
-                        .properties()
-                        .iter()
-                        .any(|p| p.name == *name && !p.optional),
-                    "{node_type}: {name}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn updatable_properties_do_not_identify_the_node() {
-        for node_type in NodeType::ALL {
-            let Some(name) = node_type.updatable_property() else {
-                continue;
-            };
-            assert!(
-                node_type.properties().iter().any(|p| p.name == name),
-                "{node_type}: {name}"
-            );
-            if let Key::Own(names) = node_type.key() {
-                assert!(!names.contains(&name), "{node_type}: {name}");
+            let Key { fact, own } = node_type.key();
+            for (owner, names) in [(NodeType::Fact, fact), (*node_type, own)] {
+                for name in names {
+                    let mut properties = owner.properties().iter();
+                    assert!(
+                        properties.any(|p| p.name == *name && !p.optional),
+                        "{node_type}: {name}"
+                    );
+                }
             }
         }
     }

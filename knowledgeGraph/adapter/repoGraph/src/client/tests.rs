@@ -12,7 +12,7 @@ use relate::PlanNode;
 
 use super::*;
 use crate::error::ValidationError;
-use crate::fixtures::{URL, graph, node};
+use crate::fixtures::{URL, graph, node, variants};
 use crate::graph::{Edge, Node};
 use crate::model::EDGES;
 use crate::validate::validate;
@@ -128,6 +128,24 @@ fn fact_with(url: &str, ends: impl IntoIterator<Item = (EdgeType, Node)>) -> Gra
 
 fn name(v: &str) -> (EdgeType, Node) {
     (EdgeType::Id, Node::new(NodeType::CigarName).with("v", v))
+}
+
+fn price(v: f64, last_checked_at: i64) -> (EdgeType, Node) {
+    let (price, _) = node(NodeType::Price);
+    let price = price.with("v", v).with("lastCheckedAt", last_checked_at);
+    (EdgeType::Price, price)
+}
+
+/// The amounts of the stored prices with the time of their last check.
+fn stored_prices(client: &Client) -> Vec<Vec<DbValue>> {
+    rows(
+        client,
+        "MATCH (:Fact)-[:price]->(n:Price) RETURN n.v, n.lastCheckedAt ORDER BY n.v",
+    )
+}
+
+fn price_row(v: f64, last_checked_at: i64) -> Vec<DbValue> {
+    vec![DbValue::Float(v), DbValue::Int(last_checked_at)]
 }
 
 fn image(info: Option<&str>) -> Node {
@@ -367,6 +385,13 @@ fn invalid_input_leaves_the_graph_intact() {
         with_edge(Edge::new(EdgeType::Shape, 0, 3)),
         with_edge(Edge::new(EdgeType::Shape, 2, 0)),
         fact_with(URL, [review("a"), review("b")]),
+        with_node(node(NodeType::Price).0),
+        with_node(fact(URL).with("gitSha", "other")),
+        fact_with(URL, [price(1.0, 1), price(1.0, 2)]),
+        fact_with(
+            URL,
+            [image(Some("front")), image(None)].map(|v| (EdgeType::Media, v)),
+        ),
     ];
 
     let client = client();
@@ -383,102 +408,194 @@ fn invalid_input_leaves_the_graph_intact() {
 }
 
 #[test]
-fn nodes_with_the_same_idf_are_merged() {
-    let other_fact = fact(URL)
-        .with("uuid", "019b7a2c-5d1e-7c3a-9f00-ffffffffffff")
-        .with("createdAt", 1)
-        .with("gitSha", "other");
-    let with_fact = |fact: Node, v: &str| {
-        let mut graph = fact_with(URL, [name(v)]);
-        graph.nodes[0] = fact;
-        graph
-    };
+fn conflicting_nodes_across_graphs_are_not_stored() {
     let client = client();
-    // In one call, and in the next one.
-    client
-        .write(&[
-            with_fact(fact(URL), "No. 1"),
-            with_fact(other_fact.clone(), "No. 1"),
-        ])
-        .unwrap();
-    client.write(&[with_fact(other_fact, "No. 2")]).unwrap();
-
-    assert_eq!(
-        stored(&client, NodeType::Fact),
-        [expected(&fact(URL), &format!("Fact{URL}"))]
-    );
-    assert_eq!(count(&client, "(:Fact)-[:id]->(:CigarName)"), 2);
-    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
-}
-
-#[test]
-fn same_idf_of_different_types_is_not_merged() {
-    let client = client();
-    let series = Node::new(NodeType::CigarSeries).with("v", "X");
-    let graph = fact_with(URL, [name("X"), (EdgeType::Id, series)]);
-    client.write(&[graph]).unwrap();
-    // The model has no such types yet, hence the value is set directly.
-    rows(&client, "MATCH (n:CigarSeries) SET n.idf = 'CigarNameX'");
-    client
-        .write(&[fact_with("https://x.com/2", [name("X")])])
-        .unwrap();
-    assert_eq!(
-        count(&client, "(:Fact)-[:id]->(:CigarName {idf: 'CigarNameX'})"),
-        2
-    );
-    assert_eq!(count(&client, "(:Fact)-[:id]->(:CigarSeries)"), 1);
-}
-
-#[test]
-fn changed_text_and_info_are_updated() {
-    for (edge_type, node_type, property) in [
-        (EdgeType::TextInfo, NodeType::Description, "v"),
-        (EdgeType::TextInfo, NodeType::Review, "v"),
-        (EdgeType::Media, NodeType::Image, "info"),
-        (EdgeType::Media, NodeType::Video, "info"),
-    ] {
-        let (first, idf) = node(node_type);
-        let versions = ["second", "third"].map(|v| first.clone().with(property, v));
-        let input = |node: &Node| [fact_with(URL, [(edge_type, node.clone())])];
-
-        let mut client = client();
-        client.write(&input(&first)).unwrap();
-        // Two updates in one run, both are preserved.
-        client = next_run(client, "run-2");
-        for version in &versions {
-            client.write(&input(version)).unwrap();
-            client.write(&input(version)).unwrap();
-        }
-
-        assert_eq!(stored(&client, node_type), [expected(&versions[1], &idf)]);
-        let updates = rows(
-            &client,
-            &format!(
-                "MATCH (c:Commit)-[r:nodeUpdated]->(n:{node_type})
-                 RETURN c.idf, r.identifier, properties(r) ORDER BY r.identifier"
-            ),
-        );
-        assert_eq!(updates.len(), 2, "{updates:?}");
-        for (row, previous) in updates.iter().zip([&first, &versions[0]]) {
-            let identifier = row[1].as_string().unwrap();
-            assert_eq!(row[0], text("run-2"));
-            let previous = previous.clone().with("identifier", identifier);
-            assert_eq!(row[2], expected(&previous, &idf));
+    for &(from, edge_type, ends) in EDGES {
+        for &to in ends {
+            let (first, _) = graph(from, edge_type, to);
+            for (index, node) in first.nodes.iter().enumerate() {
+                for (property, variant) in variants(node.r#type.parse().unwrap()) {
+                    let mut second = first.clone();
+                    second.nodes[index] = variant;
+                    let input = [first.clone(), second];
+                    let error = client.write(&input).unwrap_err();
+                    assert_eq!(error, validate(&input).unwrap_err().into(), "{property}");
+                    assert_eq!(dump(&client), Vec::<String>::new());
+                }
+            }
         }
     }
 }
 
 #[test]
+fn equal_nodes_of_one_call_are_merged() {
+    let client = client();
+    let graph = fact_with(URL, [name("No. 1"), name("No. 1"), price(1.0, 1)]);
+    client
+        .write(&[graph.clone(), graph, fact_with(URL, [name("No. 2")])])
+        .unwrap();
+    assert_eq!(
+        stored(&client, NodeType::Fact),
+        [expected(&fact(URL), &format!("Fact{URL}"))]
+    );
+    assert_eq!(count(&client, "(:Fact)-[:id]->(:CigarName)"), 2);
+    assert_eq!(count(&client, "(:Fact)-[:price]->(:Price)"), 1);
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
+}
+
+/// The type is a part of the identity, also if it is a prefix of another type.
+#[test]
+fn same_idf_of_different_types_is_not_merged() {
+    let flavor = Node::new(NodeType::Flavor).with("v", "ed");
+    let ends = [
+        (EdgeType::Experience, flavor.clone()),
+        (EdgeType::Manufacturing, Node::new(NodeType::Flavored)),
+    ];
+    let client = client();
+    client.write(&[fact_with(URL, ends)]).unwrap();
+    assert_eq!(
+        stored(&client, NodeType::Flavor),
+        [expected(&flavor, "Flavored")]
+    );
+    assert_eq!(
+        stored(&client, NodeType::Flavored),
+        [map([(IDF, text("Flavored"))])]
+    );
+}
+
+/// Every property that does not identify the node, of every type, is set to the one of the input.
+#[test]
+fn stored_node_gets_the_properties_of_the_input() {
+    let mut covered = BTreeSet::new();
+    for &(from, edge_type, ends) in EDGES {
+        for &to in ends {
+            let (first, idfs) = graph(from, edge_type, to);
+            for (index, node) in first.nodes.iter().enumerate() {
+                let node_type: NodeType = node.r#type.parse().unwrap();
+                for (property, variant) in variants(node_type) {
+                    if covered.contains(&(node_type, property, variant.properties.len())) {
+                        continue;
+                    }
+                    let mut second = first.clone();
+                    second.nodes[index] = variant.clone();
+                    let mut client = client();
+                    client.write(std::slice::from_ref(&first)).unwrap();
+                    let nodes = count(&client, "(n)");
+                    // Two updates in one run, both are recorded.
+                    client = next_run(client, "run-2");
+                    for (input, stored_node) in [(&second, &variant), (&first, node)] {
+                        client.write(std::slice::from_ref(input)).unwrap();
+                        client.write(std::slice::from_ref(input)).unwrap();
+                        assert_eq!(
+                            stored(&client, node_type),
+                            [expected(stored_node, &idfs[index])],
+                            "{node_type}.{property}"
+                        );
+                    }
+
+                    let updates = rows(
+                        &client,
+                        "MATCH (c:Commit)-[r:nodeUpdated]->(n)
+                         RETURN c.idf, n.idf, r.identifier, properties(r) ORDER BY r.identifier",
+                    );
+                    assert_eq!(updates.len(), 2, "{updates:?}");
+                    for (row, previous) in updates.iter().zip([node, &variant]) {
+                        let identifier = row[2].as_string().unwrap();
+                        assert_eq!(row[..2], [text("run-2"), text(&idfs[index])]);
+                        let previous = previous.clone().with("identifier", identifier);
+                        assert_eq!(row[3], expected(&previous, &idfs[index]));
+                    }
+                    // Only the second `Commit` is new.
+                    assert_eq!(count(&client, "(n)"), nodes + 1);
+                    covered.insert((node_type, property, variant.properties.len()));
+                }
+            }
+        }
+    }
+    // With the number of the properties: `info` is optional.
+    let expected = [
+        (NodeType::Fact, "createdAt", 4),
+        (NodeType::Fact, "gitSha", 4),
+        (NodeType::Fact, "uuid", 4),
+        (NodeType::Image, "info", 1),
+        (NodeType::Image, "info", 2),
+        (NodeType::Price, "lastCheckedAt", 5),
+        (NodeType::Video, "info", 1),
+        (NodeType::Video, "info", 2),
+        (NodeType::Description, "v", 1),
+        (NodeType::Review, "v", 1),
+    ];
+    assert_eq!(covered, BTreeSet::from(expected));
+}
+
+#[test]
+fn unchanged_price_updates_the_time_of_its_check() {
+    let client = client();
+    client.write(&[fact_with(URL, [price(9.5, 1)])]).unwrap();
+    let client = next_run(client, "run-2");
+    client.write(&[fact_with(URL, [price(9.5, 2)])]).unwrap();
+
+    assert_eq!(stored_prices(&client), [price_row(9.5, 2)]);
+    assert_eq!(
+        rows(
+            &client,
+            "MATCH (c:Commit)-[r:nodeUpdated]->(:Price) RETURN c.idf, r.v, r.lastCheckedAt"
+        ),
+        [vec![text("run-2"), DbValue::Float(9.5), DbValue::Int(1)]]
+    );
+}
+
+#[test]
+fn changed_price_is_a_new_node() {
+    let client = client();
+    client.write(&[fact_with(URL, [price(9.5, 1)])]).unwrap();
+    client.write(&[fact_with(URL, [price(10.5, 2)])]).unwrap();
+    assert_eq!(
+        stored_prices(&client),
+        [price_row(9.5, 1), price_row(10.5, 2)]
+    );
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
+
+    // The price returns to the first value: its node is the current one again.
+    client.write(&[fact_with(URL, [price(9.5, 3)])]).unwrap();
+    assert_eq!(
+        stored_prices(&client),
+        [price_row(9.5, 3), price_row(10.5, 2)]
+    );
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 1);
+}
+
+#[test]
+fn equal_prices_of_different_facts_are_different_nodes() {
+    let input =
+        |time| ["https://x.com/1", "https://x.com/2"].map(|url| fact_with(url, [price(9.5, time)]));
+    let client = client();
+    client.write(&input(1)).unwrap();
+    client.write(&input(2)[..1]).unwrap();
+    assert_eq!(
+        texts(&client, "MATCH (n:Price) RETURN n.idf ORDER BY n.idf"),
+        [1, 2].map(|i| [format!("Pricehttps://x.com/{i}Shop9.5EUR20")])
+    );
+    assert_eq!(count(&client, "(:Price {lastCheckedAt: 1})"), 1);
+    assert_eq!(count(&client, "(:Price {lastCheckedAt: 2})"), 1);
+}
+
+#[test]
 fn every_node_updated_in_one_call_keeps_its_own_previous_state() {
-    let input = |version: &str| {
-        ["a", "b", "c"].map(|v| {
-            let text = Node::new(NodeType::Description).with("v", format!("{v} {version}"));
-            fact_with(&format!("https://x.com/{v}"), [(EdgeType::TextInfo, text)])
-        })
+    let input = |version: &str, others: &[&str]| {
+        let text = |v: &str| Node::new(NodeType::Description).with("v", v);
+        let graph = |id: &str, v: &str| {
+            let url = format!("https://x.com/{id}");
+            fact_with(&url, [(EdgeType::TextInfo, text(v))])
+        };
+        let changed = ["a", "b", "c"].map(|id| graph(id, &format!("{id} {version}")));
+        let others = others.iter().map(|id| graph(id, "same"));
+        changed.into_iter().chain(others).collect::<Vec<_>>()
     };
     let client = client();
-    client.write(&input("old")).unwrap();
-    client.write(&input("new")).unwrap();
+    client.write(&input("old", &["d", "e"])).unwrap();
+    // One node does not change, one is not written, and one is new.
+    client.write(&input("new", &["d", "f"])).unwrap();
     assert_eq!(
         texts(
             &client,
@@ -490,27 +607,36 @@ fn every_node_updated_in_one_call_keeps_its_own_previous_state() {
             format!("{v} new"),
         ])
     );
+    assert_eq!(count(&client, "(:Description {v: 'same'})"), 3);
 }
 
 #[test]
-fn info_is_kept_if_it_is_not_provided() {
+fn missing_property_is_removed() {
     let input = |info| [fact_with(URL, [(EdgeType::Media, image(info))])];
     let idf = format!("Image{IMAGE_URL}");
     let client = client();
 
-    client.write(&input(None)).unwrap();
     client.write(&input(Some("front"))).unwrap();
+    client.write(&input(None)).unwrap();
     assert_eq!(
         stored(&client, NodeType::Image),
-        [expected(&image(Some("front")), &idf)]
+        [expected(&image(None), &idf)]
     );
-    // The previous properties have no `info`.
-    let previous = "()-[r:nodeUpdated]->(:Image) WHERE r.info IS NULL AND r.url IS NOT NULL";
+    let previous = "()-[r:nodeUpdated {info: 'front'}]->(:Image) WHERE r.url IS NOT NULL";
     assert_eq!(count(&client, previous), 1);
 
     let before = dump(&client);
     client.write(&input(None)).unwrap();
     assert_eq!(dump(&client), before);
+
+    // It is added again: the previous properties have no `info`.
+    client.write(&input(Some("back"))).unwrap();
+    assert_eq!(
+        stored(&client, NodeType::Image),
+        [expected(&image(Some("back")), &idf)]
+    );
+    let previous = "()-[r:nodeUpdated]->(:Image) WHERE r.info IS NULL AND r.url IS NOT NULL";
+    assert_eq!(count(&client, previous), 1);
 }
 
 #[test]
@@ -668,7 +794,8 @@ fn repeated_queries_change_nothing() {
         .unwrap();
     let before = dump(&client);
 
-    // The queries do not rely on the client to skip the stored nodes: they keep the first values.
+    // The queries do not rely on the client to skip the stored nodes: `CREATE_NODES` keeps their
+    // values, and `UPDATE_NODES` skips the equal ones.
     let mut graph = fact_with(URL, [name("1"), (EdgeType::Media, image(Some("back")))]);
     graph.nodes[0] = fact(URL).with("gitSha", "other");
     let input = [graph];
@@ -680,11 +807,13 @@ fn repeated_queries_change_nothing() {
         let nodes: Vec<_> = nodes.values().copied().collect();
         store.create_nodes(RUN, label, &nodes).unwrap();
     }
-    let info = Value::from("front");
-    let idf = format!("Image{IMAGE_URL}");
-    store
-        .update_nodes(RUN, NodeType::Image, "info", &[(&idf, &info)])
-        .unwrap();
+    let same = [fact_with(
+        URL,
+        [name("1"), (EdgeType::Media, image(Some("front")))],
+    )];
+    for node in &check(&same).unwrap()[0].nodes {
+        store.update_nodes(RUN, node.node_type, &[node]).unwrap();
+    }
     let edges: BTreeMap<_, Vec<_>> = input
         .edges
         .iter()
@@ -712,16 +841,18 @@ fn failing_input() -> (Vec<Graph>, Vec<Graph>) {
         let node = Node::new(NodeType::Image).with("url", url);
         (EdgeType::Media, node.with("info", info))
     };
-    let price = |v: f64| (EdgeType::Price, node(NodeType::Price).0.with("v", v));
     let gauge = (
         EdgeType::Shape,
         Node::new(NodeType::RingGauge).with("v", 52),
     );
     (
-        vec![fact_with(URL, [price(1.0), image(1, "a"), image(2, "b")])],
+        vec![fact_with(
+            URL,
+            [price(1.0, 1), image(1, "a"), image(2, "b")],
+        )],
         vec![
             fact_with("https://x.com/2", [name("No. 3")]),
-            fact_with(URL, [price(2.0), image(2, "a"), gauge]),
+            fact_with(URL, [price(2.0, 1), image(2, "a"), gauge]),
         ],
     )
 }
@@ -882,11 +1013,8 @@ fn queries_do_not_scan_the_store() {
     let client = client();
     client.write(&full_input()).unwrap();
     let nodes = NodeType::ALL.iter().flat_map(|label| {
-        [FIND_NODES, CREATE_NODES, UPDATE_NODES].map(|template| {
-            template
-                .replace("{label}", label.as_str())
-                .replace("{property}", label.updatable_property().unwrap_or("v"))
-        })
+        [FIND_NODES, CREATE_NODES, UPDATE_NODES]
+            .map(|template| template.replace("{label}", label.as_str()))
     });
     let edges = EDGES.iter().flat_map(|&(from, edge_type, ends)| {
         ends.iter().flat_map(move |&to| {

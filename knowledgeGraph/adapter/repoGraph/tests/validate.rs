@@ -350,29 +350,42 @@ fn rejects_combination_not_in_the_data_model() {
     );
 }
 
+fn price() -> Node {
+    Node::new(NodeType::Price)
+        .with("v", 12.5)
+        .with("originalCurrency", "EUR")
+        .with("lastCheckedAt", 1_767_139_200_i64)
+        .with("shopName", "Shop")
+        .with("unit", 20)
+}
+
 #[test]
-fn text_requires_exactly_one_fact() {
-    for node_type in [NodeType::Description, NodeType::Review] {
-        let text = Node::new(node_type).with("v", "Great stick");
+fn text_and_price_require_exactly_one_fact() {
+    let text = |node_type| Node::new(node_type).with("v", "Great stick");
+    for (edge_type, node) in [
+        (EdgeType::TextInfo, text(NodeType::Description)),
+        (EdgeType::TextInfo, text(NodeType::Review)),
+        (EdgeType::Price, price()),
+    ] {
+        let node_type = node.r#type.clone();
+        assert_eq!(node_error(node.clone()), NodeError::NotOneFact { facts: 0 });
 
-        assert_eq!(node_error(text.clone()), NodeError::NotOneFact { facts: 0 });
-
-        let mut graph = graph_with(text);
-        graph.add_edge(EdgeType::TextInfo, 0, 2);
+        let mut graph = graph_with(node);
+        graph.add_edge(edge_type, 0, 2);
         assert_eq!(validate(std::slice::from_ref(&graph)), Ok(()));
 
         // the repeated edge is merged, it does not add a fact
-        graph.add_edge(EdgeType::TextInfo, 0, 2);
+        graph.add_edge(edge_type, 0, 2);
         assert_eq!(validate(std::slice::from_ref(&graph)), Ok(()));
 
         let second = graph.add_node(fact().with("url", "https://example.com/cigars#2"));
-        graph.add_edge(EdgeType::TextInfo, second, 2);
+        graph.add_edge(edge_type, second, 2);
         assert_eq!(
             validate(&[graph]),
             Err(ValidationError::Node {
                 graph: 0,
                 node: 2,
-                node_type: node_type.to_string(),
+                node_type,
                 reason: NodeError::NotOneFact { facts: 2 },
             })
         );
@@ -392,14 +405,14 @@ fn review_edge_does_not_count_as_a_fact() {
     ));
 }
 
-/// `Fact-[:textInfo]->Description|Review`, or `Fact-[:media]->Image|Video`.
+/// The valid graph with `end` at the index 2, connected to the `Fact`.
 fn graph_with_end(edge_type: EdgeType, end: Node) -> Graph {
     let mut graph = graph_with(end);
     graph.add_edge(edge_type, 0, 2);
     graph
 }
 
-/// Two nodes with the same `idf`, and different values of the property that is updated on merge.
+/// Two nodes with the same `idf`, and different properties.
 fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
     let mut cases = vec![];
     for node_type in [NodeType::Description, NodeType::Review] {
@@ -431,6 +444,13 @@ fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
             ));
         }
     }
+    cases.push((
+        EdgeType::Price,
+        price(),
+        price().with("lastCheckedAt", 1_767_225_600_i64),
+        "lastCheckedAt",
+        "Pricehttps://example.com/cigars#1Shop12.5EUR20".to_owned(),
+    ));
     cases
 }
 
@@ -506,14 +526,40 @@ fn different_texts_of_different_facts_are_valid() {
 }
 
 #[test]
-fn repeated_fact_can_have_different_properties() {
-    // the merged fact keeps its original properties, the repeated one does not update them
-    let mut graph = valid_graph();
-    graph.nodes[0] = fact()
-        .with("uuid", "019b7a2c-5d1e-7c3a-9f00-ba9876543210")
-        .with("createdAt", 1_767_225_600_i64)
-        .with("gitSha", "450f8b3");
-    assert_eq!(validate(&[valid_graph(), graph]), Ok(()));
+fn rejects_conflicting_facts() {
+    for (property, value) in [
+        ("uuid", "019b7a2c-5d1e-7c3a-9f00-ba9876543210".into()),
+        ("createdAt", Value::Int(1_767_225_600)),
+        ("gitSha", "450f8b3".into()),
+    ] {
+        let other = fact().with(property, value);
+        let conflict = |graph, node| {
+            Err(ValidationError::Node {
+                graph,
+                node,
+                node_type: "Fact".to_owned(),
+                reason: NodeError::Conflict {
+                    property,
+                    idf: "Facthttps://example.com/cigars#1".to_owned(),
+                    graph: 0,
+                    node: 0,
+                },
+            })
+        };
+        let mut second = valid_graph();
+        second.nodes[0] = other.clone();
+        assert_eq!(validate(&[valid_graph(), second]), conflict(1, 0));
+        assert_eq!(validate(&[graph_with(other)]), conflict(0, 2));
+    }
+    assert_eq!(validate(&[graph_with(fact())]), Ok(()));
+}
+
+#[test]
+fn equal_idf_of_different_types_is_valid() {
+    let flavor = graph_with(Node::new(NodeType::Flavor).with("v", "ed"));
+    let flavored = graph_with(Node::new(NodeType::Flavored));
+    assert_eq!(validate(&[flavor.clone(), flavored.clone()]), Ok(()));
+    assert_eq!(validate(&[flavored, flavor]), Ok(()));
 }
 
 #[test]
@@ -538,6 +584,6 @@ fn error_message_identifies_the_input() {
             .unwrap_err()
             .to_string(),
         "invalid node `Review` (graph 1, node 2): property `v` differs from the node \
-         (graph 0, node 2) with the same `idf` `Reviewhttps://example.com/cigars#1`"
+         (graph 0, node 2) with the same type and `idf` `Reviewhttps://example.com/cigars#1`"
     );
 }

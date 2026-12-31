@@ -12,9 +12,12 @@ You review graph-related changes in the cigarsdb repository. You fix what you fi
    - no `apoc.`, `gds.` or other plugin calls anywhere (`grep -rn "apoc\." knowledgeGraph` must find nothing);
    - values are parameters, never interpolated; labels and types come from fixed enums;
    - labels, properties and edge types are spelled as in the README and connect the node types the README allows;
-   - value nodes use `MERGE`; edges set `identifier` on creation;
+   - nodes are merged by type and `idf`, without special cases for particular node types; edges use `MERGE`, except `nodeUpdated`, and set `identifier` on creation;
+   - an update sets all properties of the stored node to those of the input: missing ones are removed, `idf` survives, and an equal node is skipped;
+   - nodes with the same type and `idf` but different properties in one input are rejected before anything is stored;
    - deletion renames the edge type to `had_<type>` natively and keeps `identifier` and the properties; recreation reverses it;
-   - every mutation records the `Commit` bookkeeping edges in the same transaction, and `nodeUpdated` keeps the previous properties;
+   - every mutation merges the `Commit` and records its bookkeeping edges in the same transaction, except `edgeCreated`, which is recorded in the vault only;
+   - every update of a node of any type records `nodeUpdated` with all previous properties;
    - `MERGE` keys are backed by a constraint or index; bulk writes use batched `UNWIND`;
    - the query has a test that runs against in-memory `relate` and asserts on rows.
 4. Run `cargo test -p adapter_repo_graph --locked` from `knowledgeGraph/` and quote failures.

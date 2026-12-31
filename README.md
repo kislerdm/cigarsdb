@@ -313,11 +313,12 @@ Requirements:
   - the value of every property corresponds to the type defined for that property, e.g., `mm` of `Length` is float64.
   - `from` and `to` of every edge are within the range of the `nodes` array.
   - the combination of the start node's type, the edge's type and the end node's type is defined in the data model, e.g., `Fact-[:shape]->Vitola`.
-  - the nodes with the same `idf` across all graphs of the array have the same value, or the same absence, of the property that is updated on merge: `v` of `Description` and `Review`, `info` of `Image` and `Video`. The repeated `Fact` can have different `uuid`, `createdAt` and `gitSha`.
-- `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `idf`. The input is rejected if the caller provides `idf`.
-- `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates edges. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. The created edges are not: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
+  - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`.
+  - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
+- `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type` and `idf`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The input is rejected if the caller provides `idf`.
+- `Write` merges the system node `Commit` with the property `idf` set to `runID` if the call changes anything, also if it only creates edges. The created and updated nodes are recorded against it with `nodeCreated` and `nodeUpdated`. Every update is recorded with all previous properties of the node, also if only `lastCheckedAt` of `Price` changed. The created edges are not: `edgeCreated` is recorded in the vault only. The mutations and their `Commit` records are written in the same transaction.
 - `Write` is idempotent: repeating the call with the same input changes nothing and adds no `Commit` records.
-- `Write` stores all graphs of the array in a single transaction: if it fails, the graph is left intact.
+- `Write` stores all graphs of the array in a single transaction: if it fails, the graph is left intact. The exception is a failure to write the file itself, e.g., on a full disk: the call may be stored as a whole, never partially.
 
 Tests:
 - Verify `repoGraph` init failure if required arguments not provided.
@@ -334,12 +335,13 @@ Tests:
 - Verify `Write` failure if a required property of a node is missing, a property is not defined in the data model, or its value is of the wrong type.
 - Verify `Write` failure if the combination of the start node, edge and end node is not defined in the data model, e.g., `Vitola-[:shape]->Fact`.
 - Verify `Write` failure if `idf` is provided by the caller.
-- Verify `Write` failure if a `Description`, or `Review` is not connected to exactly one `Fact` in the same `Graph`.
-- Verify `Write` failure if the nodes with the same `idf` in the array have different `v` of `Description`, or `Review`, or different `info` of `Image`, or `Video`.
+- Verify `Write` failure if a `Description`, `Review`, or `Price` is not connected to exactly one `Fact` in the same `Graph`.
+- Verify `Write` failure if the nodes with the same `type` and `idf` have different properties, or a property is missing in one of them, given every node type, in one graph and across the graphs of the array, and that nothing is stored, use the in-memory database.
 - Verify the `idf` value of every node type, use the in-memory database.
-- Verify that the nodes with the same `idf` are merged into one, and that the merged `Fact` keeps its original `uuid`, `createdAt` and `gitSha`, use the in-memory database.
-- Verify that the changed `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated, and that the previous properties are preserved in `nodeUpdated`, use the in-memory database.
-- Verify that `Image` and `Video` written without `info` keep the stored `info`, use the in-memory database.
+- Verify that the equal nodes of the input are merged into one, and that the nodes of different types with the same `idf` are not, e.g., `Flavor` with `v` "ed" and `Flavored`, use the in-memory database.
+- Verify that the existing node of every type gets the properties of the input, and that all previous properties are preserved in `nodeUpdated`, use the in-memory database.
+- Verify that the property missing in the input is removed from the existing node, and that its value is preserved in `nodeUpdated`, use the in-memory database.
+- Verify that the unchanged price updates `lastCheckedAt` of the existing `Price`, that the changed price creates a new `Price` next to the existing ones, and that the price returning to an earlier value updates the `Price` with that value, use the in-memory database.
 - Verify that the graph is left intact if a single `Graph` of the array is invalid, use the in-memory database.
 - Verify that `Read` returns the graphs stored by `Write` given various inputs, use the in-memory database.
 - Verify that every created and updated node is linked to the `Commit` node with `idf` equal to `runID`, and that no `edgeCreated` is recorded, use the in-memory database.
@@ -437,7 +439,8 @@ Nodes:
   Price:
     v: float64
     originalCurrency: string
-    createdAt: Unix epoch, int64
+    # when the price was checked last, the latest one marks the current price
+    lastCheckedAt: Unix epoch, int64
     shopName: string
     # defines how many units correspond to the price, e.g., 1 - for a single cigar, or 20 - for a box of 20.
     unit: int
@@ -552,24 +555,24 @@ Edges:
   - Review-[:reviews]->BeverageBrand
 ```
 
-- Every node has the required attribute `idf` that uniquely identifies the node. The nodes with the same `idf` are merged into one.
+- Every node has the required attribute `idf` that uniquely identifies the node. The nodes with the same type and `idf` are merged into one.
   - `idf` is the concatenation of the node's type and its key values in the order listed below, without a separator, e.g., `CigarBlendMasterEladio Díaz`, or `RingGauge50`. The values are used as is, the numbers are converted to strings.
   - The key values are:
     - `Fact`: `url`.
     - `Image`, `Video`: `url`.
     - `Description`, `Review`: `url` of the `Fact` that the node is connected to.
-    - `Price`: `shopName`, `v`, `originalCurrency`, `unit`, `createdAt`.
+    - `Price`: `url` of the `Fact` that the node is connected to, `shopName`, `v`, `originalCurrency`, `unit`.
     - `Length`: `mm`.
     - `RingGauge`: `v`.
     - `CigarBoxpressed`, `CigarShortfiller`, `Discontinued`, `Flavored`: none, `idf` is the node's type.
     - all other nodes: `v`.
   - `idf` of the system node `Commit` is the run ID.
-  - When a node is merged into the existing node with the same `idf`:
-    - `Fact` keeps its original `uuid`, `createdAt` and `gitSha`.
-    - `v` of `Description` and `Review`, and `info` of `Image` and `Video` are updated if they changed. The previous properties are preserved in the system edge `nodeUpdated`, one edge per update.
-    - `Image` and `Video` written without `info` keep the stored `info`.
+  - When a node is merged into the existing node with the same type and `idf`, the existing node gets the properties of the merged one, whatever its type:
+    - the changed properties are updated, and the missing ones are removed.
+    - all previous properties are preserved in the system edge `nodeUpdated`, one edge per update. Nothing is recorded if the properties are equal.
+  - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The latest `lastCheckedAt` marks the current price.
   - `url` of a `Fact` is unique per item: if a page describes several cigars, the extractor adds a `#fragment` to the `url`.
-  - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review` and `Description` is connected to exactly one `Fact`.
+  - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review`, `Description` and `Price` is connected to exactly one `Fact`.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
 - The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.

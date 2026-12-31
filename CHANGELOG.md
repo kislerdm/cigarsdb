@@ -12,9 +12,11 @@
 - Added the types `Graph`, `Node` and `Edge`, the validation against the data model and the calculation of `idf` to the adapter `repoGraph`.
 - Added the reading of a page of products of the cigarfinder.com API to the extractor `cigarfinder`; a malformed record is reported without failing the page.
 - Added the unit of the length, and the names of the product attributes that are not read, to the records of the extractor `cigarfinder`; ratings are ignored.
-- Added the validation to the adapter `repoGraph` that rejects the nodes with the same `idf` and different texts, or `info`, in one input.
+- Added the validation to the adapter `repoGraph` that rejects the nodes with the same type and `idf` and different properties in one input.
 - Added the conversion of a cigar of the cigarfinder.com API to a graph of the data model to the extractor `cigarfinder`; values that cannot be read with certainty are reported, and the seller's link is not read anymore.
 - Added the `Client` to the adapter `repoGraph`: it opens, or creates the `.rl` database, stored as Parquet, and merges the graphs with `write` in a single transaction. The created and updated nodes are recorded against the `Commit` of the run; `edgeCreated` is left to the vault.
+- Added the merge by node type and `idf` to the adapter `repoGraph`: a stored node of any type gets the properties of the input, missing ones are removed, and all previous ones are kept in `nodeUpdated`.
+- Added the price history: `Price` has `lastCheckedAt` instead of `createdAt`, and is identified by its `Fact`, shop, amount, currency and unit. An unchanged price updates `lastCheckedAt`, a changed one is a new node.
 - Added the rule that the extractors preserve the original values to the skill `add-extractor`, and applied it to the extractor `cigarfinder`: texts are written exactly as sent, only numbers are converted, and flavours and countries of tobacco origin are split.
 - Added a `Country` for every country named in a tobacco text, e.g. "Ecuador Habano", next to the leaf type of the whole text, to the extractor `cigarfinder`; a text with "seed" or "sandwich" gives none, and a text of countries only, e.g. "Ecuador Cameroon", gives no leaf type.
 - Added the report of prices that cannot be stored, of implausible lengths, and of values that contradict each other within a record to the extractor `cigarfinder`.

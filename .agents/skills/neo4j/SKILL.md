@@ -22,9 +22,11 @@ The graph is stored with the `relate` crate: an embedded, in-process property-gr
 The README "Data Model" section is the source of truth.
 
 - Node labels, properties and edge types are spelled exactly as in the README (`CigarName`, `v`, `withTobacco`, ...). Do not add a label, property or edge type without updating the README in the same change.
-- Nodes are unique per `idf`, calculated by `adapter_repo_graph` as the README defines: `MERGE (n:Vitola {idf: $idf}) ON CREATE SET n.v = $v`, never `CREATE`.
-- **Always merge, never overwrite**: `MERGE` every node and edge, and set properties in `ON CREATE SET` only. Never replace a node or the store. The only update of an existing node is the one the README defines: changed `v` of `Description` and `Review`, and `info` of `Image` and `Video`, with the previous properties preserved in `nodeUpdated`.
-- Every edge gets `identifier` (uuidV7) on creation: `MERGE (a)-[r:shape]->(b) ON CREATE SET r.identifier = $identifier`.
+- Nodes are unique per type and `idf`, calculated by `adapter_repo_graph` as the README defines: `MERGE (n:Vitola {idf: $idf}) ON CREATE SET n = $properties`, never `CREATE`.
+- **Merge by type and `idf`**: create the node if none exists, otherwise set its properties to those of the input. A property that is missing in the input is removed: use `SET n = $properties`, not `+=`, with `idf` in `$properties`. Never delete and recreate a node or the store.
+- The merge knows nothing about particular node types. Only the properties and the `idf` keys depend on the type, and they are defined in `model.rs`.
+- Two nodes with the same type and `idf` but different properties in one input are invalid: reject them before the first query.
+- Every edge gets `identifier` (uuidV7) on creation: `MERGE (a)-[r:shape]->(b) ON CREATE SET r.identifier = $identifier`. The exception is `nodeUpdated`: one edge per update, so use `CREATE` after skipping the nodes whose properties are equal. `MERGE` would make the time of a call grow quadratically.
 - Deleting an edge means renaming its type to `had_<type>`; recreating it removes the prefix. Cypher cannot change a relationship type in place and APOC is forbidden, so do it natively in one transaction: create the new edge, copy all properties including `identifier`, delete the old edge.
 
   ```cypher
@@ -34,7 +36,7 @@ The README "Data Model" section is the source of truth.
   DELETE old
   ```
 
-- Every mutation is recorded against a `Commit {idf, createdAt}` node with the system edges `nodeCreated`, `nodeDeleted`, `nodeUpdated`, `edgeCreated`, `edgeDeleted` as the README defines. `nodeUpdated` stores the node's properties from before the change. `edgeCreated` is recorded in the vault only, never in the `.rl` file of an individual source: a run that only creates edges there still merges its `Commit`, and the edges are dated by their uuidV7 `identifier`. A mutation and its commit bookkeeping happen in the same transaction.
+- Every mutation is recorded against a `Commit {idf, createdAt}` node with the system edges `nodeCreated`, `nodeDeleted`, `nodeUpdated`, `edgeCreated`, `edgeDeleted` as the README defines. Every update of a node of any type records `nodeUpdated` with all its properties from before the change, in every database, also if only `lastCheckedAt` of `Price` changed. `edgeCreated` is recorded in the vault only, never in the `.rl` file of an individual source: a run that only creates edges there still merges its `Commit`, and the edges are dated by their uuidV7 `identifier`. A mutation and its commit bookkeeping happen in the same transaction.
 - Every write query is idempotent: running it again with the same parameters changes nothing and records no new `Commit` bookkeeping. This is what makes re-running an extractor and re-merging a source into the vault safe, so idempotency is guaranteed here, in the queries, and not by the callers.
 - Timestamps are Unix epoch `int64`. UUIDs are v7, generated in Rust and passed as parameters.
 

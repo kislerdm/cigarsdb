@@ -1,0 +1,13 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-opus
+- level: high
+- summary:
+  - task `adapters`, completed step: `Write` merges by type and `idf` without special cases for node types, and `Price` has `lastCheckedAt` and its `Fact` in `idf`.
+  - remaining steps: none known in this task. `logging`, `cli` and `http` were on master when this step was rebased.
+  - `Key` in `model.rs` has the parts `fact` and `own`. A node type with a non-empty `fact` must be connected to exactly one `Fact`. A new node type or property needs a change of `model.rs` only.
+  - `variants` in `src/fixtures.rs` changes, or removes, every property that is not a key: the tests of conflicts and updates cover new properties on their own.
+  - measured on a release build, 5,000 products with 13 nodes each, 300 per call, if every `Fact` and `lastCheckedAt` changes: 1.2 s per run, 0.07 s per call, and 1.3 MB more on a file of 35 MB. The file grows only from the 14th repeated run on: it reuses its free space first.
+  - pitfall: `nodeUpdated` is written with `CREATE`. With `MERGE`, whatever its direction, the time is quadratic as soon as the nodes have an earlier `nodeUpdated`: 10,000 products in one call took 13 to 20 s, now 2.2 s. The first update of a node does not show it, so measure at least three runs.
+  - pitfall: `Flavor` with `v` "ed" and `Flavored` have the same `idf`. Compare nodes by type and `idf`, never by `idf` alone.
+  - extractor `cigarfinder`, step 3: a product that is repeated in one call with another `uuid` or `refreshed_at` fails the whole call. Deduplicate by `id` across the graphs of a `Write`.
