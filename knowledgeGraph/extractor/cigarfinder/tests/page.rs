@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::BTreeSet;
+
 use extractor_cigarfinder::{Page, PageError, Product, RecordError, Specifications, parse_page};
 
 const PAGE: &[u8] = include_bytes!("fixtures/products.json");
@@ -27,6 +29,10 @@ fn parse_records(records: &str) -> Page {
 #[allow(clippy::unnecessary_wraps)] // shortens the expected records
 fn text(value: &str) -> Option<String> {
     Some(value.to_owned())
+}
+
+fn names(values: &[&str]) -> BTreeSet<String> {
+    values.iter().map(|&value| value.to_owned()).collect()
 }
 
 #[test]
@@ -66,7 +72,6 @@ fn reads_every_field_as_often_as_the_fixture_holds_it() {
     assert_eq!(count(|p| p.link_to_image.is_some()), 1);
     assert_eq!(count(|p| p.category_id.is_some()), 15);
     assert_eq!(count(|p| p.category_title.is_some()), 15);
-    assert_eq!(count(|p| p.rating.is_some()), 3);
 
     assert_eq!(count(|p| p.specifications.quantity.is_some()), 5);
     assert_eq!(count(|p| p.specifications.kind.is_some()), 14);
@@ -77,6 +82,7 @@ fn reads_every_field_as_often_as_the_fixture_holds_it() {
     );
     assert_eq!(count(|p| p.specifications.ring.is_some()), 12);
     assert_eq!(count(|p| p.specifications.length.is_some()), 12);
+    assert_eq!(count(|p| p.specifications.length_unit.is_some()), 1);
     assert_eq!(count(|p| p.specifications.shape.is_some()), 14);
     assert_eq!(count(|p| p.specifications.country.is_some()), 7);
     assert_eq!(count(|p| p.specifications.origin.is_some()), 5);
@@ -134,7 +140,6 @@ fn reads_a_cigar_field_by_field() {
             link_to_image: Some(images[0].clone()),
             category_id: Some(1),
             category_title: text("Cigars"),
-            rating: None,
             specifications: Specifications {
                 quantity: None,
                 kind: text("5 Pack"),
@@ -142,6 +147,7 @@ fn reads_a_cigar_field_by_field() {
                 quantity_per_packaging: None,
                 ring: text("50"),
                 length: text("7.25"),
+                length_unit: text("Inches"),
                 shape: text("Petit 109"),
                 country: text("nicaragua"),
                 origin: None,
@@ -153,6 +159,16 @@ fn reads_a_cigar_field_by_field() {
                 strength: text("Medium"),
                 flavor: text("Creamy Spices, Cocoa, Wood, Espresso"),
                 image_urls: images.to_vec(),
+                unread: names(&[
+                    "available",
+                    "country_fltr",
+                    "filler_fltr",
+                    "length_fltr",
+                    "ring_fltr",
+                    "strength_fltr",
+                    "vitola_fltr",
+                    "wrapper_fltr",
+                ]),
             },
         }
     );
@@ -179,10 +195,10 @@ fn reads_an_accessory_field_by_field() {
             ),
             category_id: Some(8),
             category_title: text("Accessories"),
-            rating: text("94"),
             specifications: Specifications {
                 kind: text("Candle"),
                 shape: text("Toro"),
+                unread: names(&["accessory_type", "burn_time", "item_#", "scent", "wicks"]),
                 ..Specifications::default()
             },
             ..Product::default()
@@ -226,11 +242,10 @@ fn reads_blank_text_as_absent() {
     assert_eq!(page.products, [Product::default()]);
 }
 
+/// A field that the graph has no place for must not cost the record, whatever its type is.
 #[test]
 fn ignores_unknown_fields() {
-    let page = parse_records(
-        r#"[{"id": 1, "new": {"nested": [1]}, "specifications": {"burn_time": 30}}]"#,
-    );
+    let page = parse_records(r#"[{"id": 1, "new": {"nested": [1]}, "rating": true}]"#);
 
     assert_eq!(
         page.products,
@@ -238,6 +253,22 @@ fn ignores_unknown_fields() {
             id: Some(1),
             ..Product::default()
         }]
+    );
+    assert!(page.rejected.is_empty(), "{:?}", page.rejected);
+}
+
+/// The sellers name the attributes freely: one that is not read must not go unnoticed.
+#[test]
+fn names_the_specifications_that_are_not_read() {
+    let page = parse_records(
+        r#"[{"specifications": {"ring": "50", "body": "Full", "box_pressed": true, "notes": [1]}}]"#,
+    );
+
+    let specifications = &page.products[0].specifications;
+    assert_eq!(specifications.ring, text("50"));
+    assert_eq!(
+        specifications.unread,
+        names(&["body", "box_pressed", "notes"])
     );
     assert!(page.rejected.is_empty(), "{:?}", page.rejected);
 }

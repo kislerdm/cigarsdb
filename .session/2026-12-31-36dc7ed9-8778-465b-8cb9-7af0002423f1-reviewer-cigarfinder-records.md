@@ -1,0 +1,15 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-opus
+- level: xhigh
+- summary:
+  - task `extractor`, reviewed step 1 (`8b9b3b667`): the fixture is unmodified, and the tests assert its real values. The step does not have to be redone.
+  - fixed: `length_unit` was dropped although the fixture has it, so a length in another unit would be read as inches; attributes of sellers under unknown names, e.g. `body`, were lost without a trace, now their names are in `Specifications::unread`; `rating` has no place in the data model, and a malformed one rejected the record: it is not read anymore.
+  - step 2: convert the length by `length_unit`, inches if absent. Do not guess an unknown unit: no edge.
+  - step 2: the pack size of the price is `quantity` or `specifications.kind`. `packaging` may differ: record 566223 costs 10500 for "5 Pack", its `packaging` is "Box of 25".
+  - step 2: sellers send placeholders as values, e.g. "Various", "Manufacturers Secret": no edge. A `price` of 0 is read as 0, `old_price` of the fixture has one: treat it as absent.
+  - step 2: accessories carry a cigar `shape`, e.g. "Toro" of a candle: filter by the category first. Categories seen: 1 Cigars, 3 Machine Made Cigars, 8 Accessories.
+  - step 2: `refreshed_at` needs an RFC 3339 parser, the workspace has none.
+  - step 3: `RecordError` knows the position on the page, not the page: log it with the url of the page. Log `rejected`, and the union of `unread` once per run.
+  - step 3: the fixture is ordered by `views`, descending. If the listing is, records may move between the pages during a run: expect duplicates and gaps, compare the number of distinct `id` with `count`.
+  - not fixed, unlikely: a text with a lone surrogate, e.g. `"\ud800"`, or an out-of-range number fails the whole page with `PageError`, not only its record.

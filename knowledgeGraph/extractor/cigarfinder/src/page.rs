@@ -1,7 +1,10 @@
 //! One page of the products listing of the cigarfinder.com API.
 //!
-//! The catalogue is filled by many sellers, hence every field of a record is optional, unknown
-//! fields are ignored, and the values are kept as sent. A blank text is read as an absent one.
+//! The catalogue is filled by many sellers, hence every field of a record is optional, and the
+//! values are kept as sent. A blank text is read as an absent one. Unknown fields are ignored, but
+//! the ones of the specifications are listed in [`Specifications::unread`].
+
+use std::collections::BTreeSet;
 
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
@@ -32,7 +35,7 @@ pub struct Product {
     /// Name, which may include the vitola and the pack size.
     #[serde(deserialize_with = "text")]
     pub name: Option<String>,
-    /// Another spelling of the name.
+    /// Another name, which may include another brand and the pack size.
     #[serde(deserialize_with = "text")]
     pub title: Option<String>,
     /// Brand, series, or category.
@@ -55,7 +58,7 @@ pub struct Product {
     /// Ring gauge.
     #[serde(deserialize_with = "text")]
     pub ring: Option<String>,
-    /// Length in inches.
+    /// Length in inches, unless [`Specifications::length_unit`] names another unit.
     #[serde(deserialize_with = "text")]
     pub length: Option<String>,
     /// Vitola.
@@ -84,9 +87,6 @@ pub struct Product {
     /// Name of the category, e.g. "Cigars", or "Accessories".
     #[serde(deserialize_with = "text")]
     pub category_title: Option<String>,
-    /// Rating.
-    #[serde(deserialize_with = "text")]
-    pub rating: Option<String>,
     /// Attributes as the seller names them.
     #[serde(deserialize_with = "specifications")]
     pub specifications: Specifications,
@@ -112,9 +112,12 @@ pub struct Specifications {
     /// Ring gauge.
     #[serde(deserialize_with = "text")]
     pub ring: Option<String>,
-    /// Length in inches, possibly followed by `"`.
+    /// Length in inches, possibly followed by `"`, unless `length_unit` names another unit.
     #[serde(deserialize_with = "text")]
     pub length: Option<String>,
+    /// Unit of the length, e.g. "Inches".
+    #[serde(deserialize_with = "text")]
+    pub length_unit: Option<String>,
     /// Vitola.
     #[serde(deserialize_with = "text")]
     pub shape: Option<String>,
@@ -148,6 +151,10 @@ pub struct Specifications {
     /// Images at the seller.
     #[serde(deserialize_with = "texts")]
     pub image_urls: Vec<String>,
+    /// Names of the attributes that are not read. The sellers name them freely, hence they show
+    /// which data are missed.
+    #[serde(flatten, deserialize_with = "names")]
+    pub unread: BTreeSet<String>,
 }
 
 /// The bytes are not a page of products.
@@ -266,6 +273,11 @@ fn texts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::E
         .filter_map(|value| into_text(value).transpose())
         .collect::<Result<_, _>>()
         .map_err(D::Error::custom)
+}
+
+fn names<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeSet<String>, D::Error> {
+    let fields = Fields::deserialize(deserializer)?;
+    Ok(fields.into_iter().map(|(name, _)| name).collect())
 }
 
 fn into_text(value: Value) -> Result<Option<String>, &'static str> {
