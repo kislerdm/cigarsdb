@@ -1,0 +1,79 @@
+//! Typed errors.
+
+use crate::graph::Value;
+use crate::model::{EdgeType, NodeType, PropertyType};
+
+/// The first violation of the data model found in the input.
+///
+/// `graph` is the index in the input array, `node` and `edge` are the indices in that graph.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ValidationError {
+    #[error("invalid graph {graph}: {reason}")]
+    Graph { graph: usize, reason: GraphError },
+    #[error("invalid node `{node_type}` (graph {graph}, node {node}): {reason}")]
+    Node {
+        graph: usize,
+        node: usize,
+        node_type: String,
+        reason: NodeError,
+    },
+    #[error("invalid edge `{edge_type}` (graph {graph}, edge {edge}): {reason}")]
+    Edge {
+        graph: usize,
+        edge: usize,
+        edge_type: String,
+        reason: EdgeError,
+    },
+}
+
+/// Why a graph is invalid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum GraphError {
+    #[error("`nodes` is empty")]
+    NoNodes,
+    #[error("`edges` is empty")]
+    NoEdges,
+}
+
+/// Why a node is invalid.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum NodeError {
+    #[error("the node type is not defined in the data model")]
+    UnknownType,
+    #[error("the system node is managed by the client")]
+    SystemType,
+    #[error("`idf` is calculated by the client, it cannot be provided")]
+    IdfProvided,
+    #[error("property `{property}` is not defined in the data model")]
+    UnknownProperty { property: String },
+    #[error("property `{property}` is missing")]
+    MissingProperty { property: &'static str },
+    #[error("property `{property}` must be {expected}, got {value:?}")]
+    WrongPropertyType {
+        property: &'static str,
+        expected: PropertyType,
+        value: Value,
+    },
+    /// Applies to `Description` and `Review`, which are identified by their `Fact`.
+    #[error("the node must be connected to exactly one `Fact` of its graph, got {facts}")]
+    NotOneFact { facts: usize },
+}
+
+/// Why an edge is invalid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EdgeError {
+    #[error("the edge type is not defined in the data model")]
+    UnknownType,
+    #[error("the system and deleted edges are managed by the client")]
+    SystemType,
+    #[error("`from` is {from}, but the graph has {nodes} nodes")]
+    FromOutOfRange { from: usize, nodes: usize },
+    #[error("`to` is {to}, but the graph has {nodes} nodes")]
+    ToOutOfRange { to: usize, nodes: usize },
+    #[error("`{from}-[:{edge_type}]->{to}` is not defined in the data model")]
+    NotInDataModel {
+        from: NodeType,
+        edge_type: EdgeType,
+        to: NodeType,
+    },
+}
