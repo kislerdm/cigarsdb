@@ -722,6 +722,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "extractor_humidordb"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
