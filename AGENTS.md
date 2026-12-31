@@ -75,6 +75,7 @@ Load the matching provider-neutral Agent Skill from `.agents/skills/<name>/SKILL
 
 | Skill | Use when |
 |---|---|
+| `git` | starting a session, and before any git branch, commit or push operation |
 | `neo4j` | writing or reviewing any graph query or `adapter_repo_graph` code |
 | `infra` | touching anything under `infrastructure/` |
 | `rust` | writing any Rust in `knowledgeGraph/` |
