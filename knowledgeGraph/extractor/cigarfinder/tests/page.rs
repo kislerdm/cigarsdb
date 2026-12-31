@@ -52,7 +52,6 @@ fn reads_every_field_as_often_as_the_fixture_holds_it() {
         |held: fn(&Product) -> bool| products.iter().filter(|product| held(product)).count();
 
     assert_eq!(count(|p| p.id.is_some()), 15);
-    assert_eq!(count(|p| p.link.is_some()), 15);
     assert_eq!(count(|p| p.name.is_some()), 15);
     assert_eq!(count(|p| p.title.is_some()), 15);
     assert_eq!(count(|p| p.brand_name.is_some()), 15);
@@ -116,9 +115,6 @@ fn reads_a_cigar_field_by_field() {
         actual,
         Product {
             id: Some(566_223),
-            link: text(
-                "https://iheartcigars.com/collections/all/products/linea-d-no-01?aff=2#5-pack"
-            ),
             name: text("Linea D No. 01 109"),
             title: text("Linea D No. 01 109 5 Pack"),
             brand_name: text("Bond Roberts"),
@@ -180,9 +176,6 @@ fn reads_an_accessory_field_by_field() {
         product(545_572),
         Product {
             id: Some(545_572),
-            link: text(
-                "https://www.bestcigarprices.com/cigar-directory/bcp-smoke-odor-eliminator-candles-brand/bcp-smoke-odor-eliminator-8-oz-candle-~-vanilla-scented-222826/#box-of-20"
-            ),
             name: text("Bcp Smoke Odor Eliminator 8 Oz Candle - Vanilla Scented"),
             title: text("Bcp Smoke Odor Eliminator 8 Oz Candle - Vanilla Scented"),
             brand_name: text("Bcp Smoke Odor Eliminator Candles"),

@@ -13,6 +13,7 @@
 - Added the reading of a page of products of the cigarfinder.com API to the extractor `cigarfinder`; a malformed record is reported without failing the page.
 - Added the unit of the length, and the names of the product attributes that are not read, to the records of the extractor `cigarfinder`; ratings are ignored.
 - Added the validation to the adapter `repoGraph` that rejects the nodes with the same `idf` and different texts, or `info`, in one input.
+- Added the conversion of a cigar of the cigarfinder.com API to a graph of the data model to the extractor `cigarfinder`; values that cannot be read with certainty are reported, and the seller's link is not read anymore.
 - Added the toolchain pins for Rust 1.101.0 and Terraform 1.17.3, and the CI workflow to lint and test the Rust workspace and to validate the terraform manifests.
 
 ## 0.5.0 - 2026-11-23

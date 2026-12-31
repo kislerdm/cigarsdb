@@ -29,9 +29,6 @@ pub struct Page {
 pub struct Product {
     /// Identifier of the product at cigarfinder.com.
     pub id: Option<u64>,
-    /// Address of the product at the seller.
-    #[serde(deserialize_with = "text")]
-    pub link: Option<String>,
     /// Name, which may include the vitola and the pack size.
     #[serde(deserialize_with = "text")]
     pub name: Option<String>,

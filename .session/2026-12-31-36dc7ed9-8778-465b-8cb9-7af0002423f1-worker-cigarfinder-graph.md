@@ -1,0 +1,14 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-sonnet
+- level: high
+- summary:
+  - task `extractor`, completed step 2: `to_graph(&Product, &Stamp) -> Result<Conversion, NoGraph>` in `src/convert.rs`, text normalisation in `src/normalize.rs` (to be moved to an adapter crate), tests in `tests/graph.rs`.
+  - changed during the step by the user: `Fact.url` is the API address of the product, `Product::link` is removed; the terms decision is stored.
+  - checks passed: fmt, clippy, tests (82 in the workspace).
+  - remaining: 3. fetch in batches of `ccLimit`, write, wire the binary, end-to-end tests.
+  - step 3: `Stamp.uuid` is new for every record (`Uuid::now_v7`). `NoGraph::NotACigar` is expected; log the other reasons, `Conversion::unread_values`, `Page::rejected` and the union of `specifications.unread`.
+  - step 3: deduplicate the records by `id` before `Write`: pages ordered by views may repeat one, and two different descriptions of one `Fact.url` make `Write` reject the whole input.
+  - step 3: the paging query of `.decisions/` has `category_id=1`, which leaves out category 3 "Machine Made Cigars".
+  - not converted, ask before adding: box-pressed, which only names and descriptions tell; `specifications.made`; `title`; `packaging`, `quantity_per_packaging`.
+  - known weak spots: `San Andres` and `San Andrés` are two nodes; brands are as sent, e.g. "Rocky Patel Cigars" and "Rocky Patel Decade"; pack sizes other than the fixture's forms, e.g. "Bundle of 20", give no `Price`, they are in `unread_values`.
