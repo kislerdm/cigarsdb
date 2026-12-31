@@ -1,0 +1,10 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-sonnet
+- level: high
+- summary:
+  - task `extractor`, done: a tobacco text with more than countries, e.g. "Ecuador Habano", gives the leaf type with the whole text plus a `Country` per country name in it (`values::named_countries`).
+  - user's decision: Cameroon is a country like any other, "Ecuador Cameroon" gives two `Country` nodes and no leaf type.
+  - open, for the user: adjectives ("Nicaraguan") give no `Country` next to other text; texts of countries only still give one for them.
+  - seed or "sandwich" anywhere in the text gives no `Country` next to the leaf type, also for another part, e.g. "Nicaragua / Cuban seed".
+  - pitfall: `COUNTRIES` holds names only, adjectives are in `COUNTRY_ADJECTIVES`.

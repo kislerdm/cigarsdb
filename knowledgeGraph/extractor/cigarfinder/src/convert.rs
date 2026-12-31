@@ -306,7 +306,7 @@ impl Builder {
     }
 
     /// Wrapper, binder and filler: the countries if the text names nothing else, otherwise the
-    /// whole text as one leaf type.
+    /// whole text as one leaf type, and the countries that it names.
     fn tobaccos(&mut self, product: &Product) {
         let specifications = &product.specifications;
         let wrapper = [
@@ -327,12 +327,12 @@ impl Builder {
             let Some(text) = self.read(fields, Some) else {
                 continue;
             };
-            if let Some(countries) = values::countries(text) {
-                for country in countries {
-                    self.add_value(edge_type, NodeType::Country, country);
-                }
-            } else {
+            let countries = values::countries(text).unwrap_or_else(|| {
                 self.add_value(edge_type, NodeType::CigarTobaccoLeafType, text);
+                values::named_countries(text)
+            });
+            for country in countries {
+                self.add_value(edge_type, NodeType::Country, country);
             }
         }
         self.add_text(

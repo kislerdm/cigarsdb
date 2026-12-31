@@ -1,1 +1,1 @@
-Tobacco text of listed countries only: a `Country` each, as spelled. Any other, also `Ecuador Cameroon`: one `CigarTobaccoLeafType`.
+Tobacco of countries only: `Country` each. Else one whole-text leaf type, plus each named `Country`: no adjectives, none with seed/sandwich.

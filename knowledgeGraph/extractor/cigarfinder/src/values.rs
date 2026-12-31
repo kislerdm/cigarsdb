@@ -37,47 +37,27 @@ const PLACEHOLDERS: &[&str] = &[
     "various",
 ];
 
-/// The countries that grow tobacco, or make cigars, in all their spellings.
+/// The names of the countries that grow tobacco, or make cigars, in all their spellings.
 const COUNTRIES: &[&str] = &[
     "argentina",
-    "argentine",
     "brasil",
     "brazil",
-    "brazilian",
     "cameroon",
-    "cameroonian",
     "colombia",
-    "colombian",
     "costa rica",
-    "costa rican",
     "cuba",
-    "cuban",
-    "dominican",
     "dominican rep.",
     "dominican republic",
     "ecuador",
-    "ecuadorean",
-    "ecuadorian",
-    "filipino",
-    "honduran",
     "honduras",
     "indonesia",
-    "indonesian",
-    "italian",
     "italy",
     "jamaica",
-    "jamaican",
-    "mexican",
     "mexico",
     "nicaragua",
-    "nicaraguan",
     "panama",
-    "panamanian",
     "paraguay",
-    "paraguayan",
     "peru",
-    "peruvian",
-    "philippine",
     "philippines",
     "u.s.",
     "u.s.a.",
@@ -86,6 +66,30 @@ const COUNTRIES: &[&str] = &[
     "us",
     "usa",
     "venezuela",
+];
+
+/// The adjectives of the countries.
+const COUNTRY_ADJECTIVES: &[&str] = &[
+    "argentine",
+    "brazilian",
+    "cameroonian",
+    "colombian",
+    "costa rican",
+    "cuban",
+    "dominican",
+    "ecuadorean",
+    "ecuadorian",
+    "filipino",
+    "honduran",
+    "indonesian",
+    "italian",
+    "jamaican",
+    "mexican",
+    "nicaraguan",
+    "panamanian",
+    "paraguayan",
+    "peruvian",
+    "philippine",
     "venezuelan",
 ];
 
@@ -104,26 +108,18 @@ pub(crate) fn is_placeholder(text: &str) -> bool {
     PLACEHOLDERS.contains(&key(&words).as_str())
 }
 
-/// Splits the description of a tobacco that names countries only, e.g. "Brazilian Dominican", or
-/// "Honduras / Nicaragua". The countries are spelled as in the text.
+/// Splits the description of a tobacco that names countries only, by name or adjective, e.g.
+/// "Brazilian Dominican", or "Honduras / Nicaragua". The countries are spelled as in the text.
 pub(crate) fn countries(text: &str) -> Option<Vec<&str>> {
     let mut countries = Vec::new();
     for part in text.split(['/', ',', ';', '&', '-']) {
         let mut rest = part.trim();
-        let mut follows_country = false;
         while !rest.is_empty() {
             let name = leading_name(rest)?;
             rest = rest[name.len()..].trim_start();
-            if name.eq_ignore_ascii_case("and") {
-                follows_country = false;
-                continue;
+            if !name.eq_ignore_ascii_case("and") {
+                countries.push(name);
             }
-            // "Ecuador Cameroon" is the leaf type Cameroon, grown in Ecuador
-            if follows_country && name.eq_ignore_ascii_case("cameroon") {
-                return None;
-            }
-            follows_country = true;
-            countries.push(name);
         }
     }
     (!countries.is_empty()).then_some(countries)
@@ -139,7 +135,37 @@ fn leading_name(text: &str) -> Option<&str> {
         .map(|end| text[..end].trim_end())
         .find(|name| {
             let key = key(name);
-            key == "and" || COUNTRIES.contains(&key.as_str())
+            let key = key.as_str();
+            key == "and" || COUNTRIES.contains(&key) || COUNTRY_ADJECTIVES.contains(&key)
+        })
+}
+
+/// The countries that the text names as whole words, e.g. "Ecuador" of "Ecuador Habano", spelled
+/// as in the text. Adjectives are not names.
+///
+/// A text that names the origin of the seed, or the style of the filling, gives none: the tobacco
+/// of "Cuba Seed" does not grow in Cuba.
+pub(crate) fn named_countries(text: &str) -> Vec<&str> {
+    let lower = key(text);
+    let mut words = lower.split(|c: char| !c.is_alphanumeric());
+    if lower.contains("seed") || words.any(|word| word == "sandwich") {
+        return Vec::new();
+    }
+    text.char_indices()
+        .filter(|&(at, c)| c.is_alphanumeric() && !text[..at].ends_with(char::is_alphanumeric))
+        .filter_map(|(at, _)| leading_country(&text[at..]))
+        .collect()
+}
+
+/// The longest name of a country that the text starts with, followed by the end of a word.
+fn leading_country(text: &str) -> Option<&str> {
+    text.char_indices()
+        .rev()
+        .map(|(at, c)| at + c.len_utf8())
+        .filter(|&end| !text[end..].starts_with(char::is_alphanumeric))
+        .map(|end| &text[..end])
+        .find(|name| {
+            !name.ends_with(char::is_whitespace) && COUNTRIES.contains(&key(name).as_str())
         })
 }
 
@@ -242,6 +268,7 @@ mod tests {
                 vec!["Costa Rican", "United States of America"],
             ),
             ("Peru and Cameroon", vec!["Peru", "Cameroon"]),
+            ("Ecuador Cameroon", vec!["Ecuador", "Cameroon"]),
             ("/ Peru,, Peru ", vec!["Peru", "Peru"]),
         ] {
             assert_eq!(countries(text), Some(expected), "{text}");

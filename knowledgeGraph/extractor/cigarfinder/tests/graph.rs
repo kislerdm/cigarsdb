@@ -398,6 +398,7 @@ fn splits_a_tobacco_of_several_countries() {
             "filler Country v=Dominican Republic",
             "filler Country v=Nicaragua",
             "manufacturing Country v=Honduras",
+            "wrapper Country v=Ecuador",
         ]
     );
     assert_eq!(
@@ -408,6 +409,7 @@ fn splits_a_tobacco_of_several_countries() {
             "filler Country v=Dominican",
             "filler Country v=Nicaraguan",
             "manufacturing Country v=Dominican Republic",
+            "wrapper Country v=Ecuador",
         ]
     );
     for value in [
@@ -430,8 +432,8 @@ fn splits_a_tobacco_of_several_countries() {
     );
 }
 
-/// No country is derived from a text that names anything else, e.g. "Cuban Seed" is not grown in
-/// Cuba, and "Ecuador Cameroon" is the leaf type Cameroon, grown in Ecuador.
+/// A text that names anything but countries is one leaf type, as sent. Adjectives give no country,
+/// and neither does a text that names the origin of the seed, or the style.
 #[test]
 fn keeps_every_other_tobacco_as_one_leaf_type() {
     assert_eq!(
@@ -446,7 +448,6 @@ fn keeps_every_other_tobacco_as_one_leaf_type() {
         ["wrapper CigarTobaccoLeafType v=san andres maduro"]
     );
     for value in [
-        "Ecuador Cameroon",
         "Nicaraguan Cuban Corojo",
         "Cuban-Seed Dominican",
         "Nicaraguan or Honduran",
@@ -454,6 +455,14 @@ fn keeps_every_other_tobacco_as_one_leaf_type() {
         "Natural (N/A)",
         "Habano  /  Corojo ",
         "and",
+        "Costa Rican Corojo",
+        "Dominican Rep Piloto",
+        "Peruano Ligero",
+        "Cuba Seed",
+        "Nicaragua Cuban-Seed",
+        "Nicaragua / Cuban seed",
+        "Pennsylvania Seedleaf, Nicaragua",
+        "Honduras SANDWICH",
     ] {
         assert_eq!(
             filler(value),
@@ -461,9 +470,61 @@ fn keeps_every_other_tobacco_as_one_leaf_type() {
             "{value}"
         );
     }
+    for value in ["Ecuador Cameroon", "Ecuador / Cameroon"] {
+        assert_eq!(
+            filler(value),
+            ["Country v=Cameroon", "Country v=Ecuador"],
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn names_the_countries_of_a_leaf_type() {
+    for (value, countries) in [
+        ("Ecuador Habano", &["Ecuador"][..]),
+        ("Cameroon Habano", &["Cameroon"]),
+        ("ecuador sumatra", &["ecuador"]),
+        ("Habano (Nicaragua)", &["Nicaragua"]),
+        ("Sumatra, grown in Ecuador.", &["Ecuador"]),
+        ("Ecuador-grown Sumatra", &["Ecuador"]),
+        ("Nicaragua or Honduras", &["Honduras", "Nicaragua"]),
+        ("Nicaragua Ligero, Nicaragua Viso", &["Nicaragua"]),
+        ("Nicaraguan Corojo / Peru", &["Peru"]),
+        ("Dominican  Republic Piloto", &["Dominican  Republic"]),
+        ("Costa Rica Corojo", &["Costa Rica"]),
+        ("U.S.A. Broadleaf", &["U.S.A."]),
+        ("U.S. Connecticut", &["U.S."]),
+        (
+            "United States of America Broadleaf",
+            &["United States of America"],
+        ),
+    ] {
+        let mut expected = vec![format!("CigarTobaccoLeafType v={value}")];
+        expected.extend(
+            countries
+                .iter()
+                .map(|country| format!("Country v={country}")),
+        );
+        expected.sort();
+        assert_eq!(filler(value), expected, "{value}");
+    }
+}
+
+#[test]
+fn connects_the_country_of_a_leaf_type_by_the_edge_of_the_tobacco() {
+    let product = Product {
+        wrapper: text("Ecuador Habano"),
+        specifications: Specifications {
+            binder: text("Mexico San Andres"),
+            ..Specifications::default()
+        },
+        ..cigar()
+    };
+
     assert_eq!(
-        filler("Nicaragua / Cameroon"),
-        ["Country v=Cameroon", "Country v=Nicaragua"]
+        ends(&product, "Country"),
+        ["binder Country v=Mexico", "wrapper Country v=Ecuador"]
     );
 }
 
