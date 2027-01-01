@@ -1161,6 +1161,37 @@ fn missing_property_is_removed() {
     assert_eq!(count(&client, previous), 1);
 }
 
+/// A database keeps the values of the data model that it was written with, e.g. the `score` of a
+/// `Review` as a number. The next run replaces them, although only their type differs.
+#[test]
+fn a_stored_value_of_another_type_is_updated() {
+    let review = node(NodeType::Review).0.with("score", "95");
+    let input = [fact_with(URL, [(EdgeType::TextInfo, review.clone())])];
+    let mut client = client();
+    client.write(&input).unwrap();
+    rows(&client, "MATCH (n:Review) SET n.score = 95.0");
+
+    client = next_run(client, "run-2");
+    client.write(&input).unwrap();
+    assert_eq!(stored(&client, NodeType::Review), [expected(&review, URL)]);
+    let updates = "MATCH (c:Commit)-[r:nodeUpdated]->(n:Review)
+                   RETURN c.idf, r.idf, r.v, r.score, r.date, r.source";
+    let previous = [
+        text("run-2"),
+        text(URL),
+        text("Great stick"),
+        DbValue::Float(95.0),
+        text("02/2009"),
+        text("Magazine"),
+    ];
+    assert_eq!(rows(&client, updates), [previous]);
+
+    let before = dump(&client);
+    client = next_run(client, "run-3");
+    client.write(&input).unwrap();
+    assert_eq!(dump(&client), before);
+}
+
 /// Every run states another strength, and the last one the first strength again.
 #[test]
 fn an_attribute_that_changes_and_returns_has_one_active_edge() {

@@ -362,7 +362,7 @@ Tests:
 - Verify that the nodes of different types with the same `idf` and different properties are valid in one input.
 - Verify that `CigarBoxpressed`, `CigarShortfiller`, `Discontinued` and `Flavored` are stored as a single node each, without any property, if several `Fact`s, calls and runs have them, and that the edge of one `Fact` to them is deleted and restored without an effect on the other edges, use the in-memory database.
 - Verify that the equal nodes of the input are merged into one, also if a `Price` is connected to the duplicates of its `Fact`, use the in-memory database.
-- Verify that the existing node of every type gets the properties of the input, and that all previous properties are preserved in `nodeUpdated`, use the in-memory database.
+- Verify that the existing node of every type gets the properties of the input, and that all previous properties are preserved in `nodeUpdated`, also if only the type of a stored value differs, e.g., a `score` of `Review` stored as a number, use the in-memory database.
 - Verify that the property missing in the input is removed from the existing node, and that its value is preserved in `nodeUpdated`, use the in-memory database.
 - Verify that the unchanged price updates `lastCheckedAt` of the existing `Price`, that the changed price creates a new `Price` next to the existing ones, and that the price returning to an earlier value updates the `Price` with that value, use the in-memory database.
 - Verify that only the current price is connected with `price`, and the previous ones with `had_price`, use the in-memory database.
