@@ -9,7 +9,7 @@
 - Added provider-neutral agent instructions, skills, reviewer prompts, command permissions and a formatting helper in `AGENTS.md` and under `.agents/`.
 - Added the orchestrator, worker and reviewer roles: a worker delivers a single step per session, and a reviewer reviews and fixes it.
 - Added the Cargo workspace with the skeleton of the adapters `cli`, `http`, `logging` and `repoGraph`, and of the extractor `cigarfinder`.
-- Added the types `Graph`, `Node` and `Edge`, the validation against the data model and the calculation of `idf` to the adapter `repoGraph`.
+- Added the types `Graph`, `Node` and `Edge`, the validation against the data model and the calculation of `idf` to the adapter `repoGraph`; `idf` is the key values of a node without its type, e.g. `50` for a `RingGauge`, so that a type can be renamed without updating it, and the types without key values, e.g. `Flavored`, have none, and a single node.
 - Added the reading of a page of products of the cigarfinder.com API to the extractor `cigarfinder`; a malformed record is reported without failing the page.
 - Added the unit of the length, and the names of the product attributes that are not read, to the records of the extractor `cigarfinder`; ratings are ignored.
 - Added the validation to the adapter `repoGraph` that rejects the nodes with the same type and `idf` and different properties in one input.

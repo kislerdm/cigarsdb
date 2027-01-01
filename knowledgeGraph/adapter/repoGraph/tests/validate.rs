@@ -144,7 +144,7 @@ fn rejects_system_node() {
 #[test]
 fn rejects_idf_provided_by_the_caller() {
     assert_eq!(
-        node_error(vitola().with("idf", "Vitolarobusto")),
+        node_error(vitola().with("idf", "robusto")),
         NodeError::IdfProvided
     );
 }
@@ -421,7 +421,7 @@ fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
             node.clone().with("v", "Great stick"),
             node.with("v", "Bad stick"),
             "v",
-            format!("{node_type}https://example.com/cigars#1"),
+            "https://example.com/cigars#1".to_owned(),
         ));
     }
     for node_type in [NodeType::Image, NodeType::Video] {
@@ -439,7 +439,7 @@ fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
                 first,
                 second,
                 "info",
-                format!("{node_type}https://example.com/1"),
+                "https://example.com/1".to_owned(),
             ));
         }
     }
@@ -448,7 +448,7 @@ fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
         price(),
         price().with("lastCheckedAt", 1_767_225_600_i64),
         "lastCheckedAt",
-        "Pricehttps://example.com/cigars#1Shop12.5EUR20".to_owned(),
+        "https://example.com/cigars#1Shop12.5EUR20".to_owned(),
     ));
     cases
 }
@@ -534,7 +534,7 @@ fn rejects_conflicting_facts() {
             node_type: "Fact".to_owned(),
             reason: NodeError::Conflict {
                 property: "createdAt",
-                idf: "Facthttps://example.com/cigars#1".to_owned(),
+                idf: "https://example.com/cigars#1".to_owned(),
                 graph: 0,
                 node: 0,
             },
@@ -566,10 +566,68 @@ fn rejects_conflicting_facts() {
 
 #[test]
 fn equal_idf_of_different_types_is_valid() {
-    let flavor = graph_with(Node::new(NodeType::Flavor).with("v", "ed"));
-    let flavored = graph_with(Node::new(NodeType::Flavored));
-    assert_eq!(validate(&[flavor.clone(), flavored.clone()]), Ok(()));
-    assert_eq!(validate(&[flavored, flavor]), Ok(()));
+    let named = |edge_type, node_type, v: &str| {
+        graph_with_end(edge_type, Node::new(node_type).with("v", v))
+    };
+    let gauge = Node::new(NodeType::RingGauge).with("v", 50);
+    let length = Node::new(NodeType::Length).with("mm", 50.0);
+    for [first, second] in [
+        [
+            named(EdgeType::Id, NodeType::CigarName, "Toro"),
+            named(EdgeType::Shape, NodeType::Vitola, "Toro"),
+        ],
+        [
+            named(
+                EdgeType::Wrapper,
+                NodeType::CigarTobaccoLeafType,
+                "Nicaragua",
+            ),
+            named(EdgeType::Id, NodeType::CigarBrand, "Nicaragua"),
+        ],
+        [gauge, length].map(|node| graph_with_end(EdgeType::Shape, node)),
+        [
+            named(EdgeType::TextInfo, NodeType::Description, "Great stick"),
+            named(EdgeType::TextInfo, NodeType::Review, "Bad stick"),
+        ],
+        [
+            named(EdgeType::Experience, NodeType::Flavor, "Flavored"),
+            graph_with_end(EdgeType::Manufacturing, Node::new(NodeType::Flavored)),
+        ],
+    ] {
+        assert_eq!(validate(&[first.clone(), second.clone()]), Ok(()));
+        assert_eq!(validate(&[second, first]), Ok(()));
+    }
+}
+
+/// `Image` and `Video` have the same `url` and different `info`: only the nodes of the same type
+/// are compared.
+#[test]
+fn conflict_is_found_within_a_type() {
+    let media = |node_type, info: &str| {
+        let node = Node::new(node_type).with("url", "https://example.com/1");
+        node.with("info", info)
+    };
+    let graph = |image: &str, video: &str| {
+        let mut graph = graph_with_end(EdgeType::Media, media(NodeType::Image, image));
+        let video = graph.add_node(media(NodeType::Video, video));
+        graph.add_edge(EdgeType::Media, 0, video);
+        graph
+    };
+    let valid = graph("front", "smoking");
+    assert_eq!(validate(&[valid.clone(), valid.clone()]), Ok(()));
+    for (other, node_type, node) in [
+        (graph("smoking", "smoking"), "Image", 2),
+        (graph("front", "front"), "Video", 3),
+    ] {
+        assert_eq!(
+            validate(&[valid.clone(), other]).unwrap_err().to_string(),
+            format!(
+                "invalid node `{node_type}` (graph 1, node {node}): property `info` differs from \
+                 the node (graph 0, node {node}) with the same type and `idf` \
+                 `https://example.com/1`"
+            )
+        );
+    }
 }
 
 #[test]
@@ -594,6 +652,6 @@ fn error_message_identifies_the_input() {
             .unwrap_err()
             .to_string(),
         "invalid node `Review` (graph 1, node 2): property `v` differs from the node \
-         (graph 0, node 2) with the same type and `idf` `Reviewhttps://example.com/cigars#1`"
+         (graph 0, node 2) with the same type and `idf` `https://example.com/cigars#1`"
     );
 }

@@ -30,7 +30,8 @@ pub(crate) struct ValidGraph<'a> {
 #[derive(Debug)]
 pub(crate) struct ValidNode<'a> {
     pub(crate) node_type: NodeType,
-    pub(crate) idf: String,
+    /// `None` if the type alone identifies the node, see [`NodeType::has_idf`].
+    pub(crate) idf: Option<String>,
     pub(crate) properties: &'a BTreeMap<String, Value>,
 }
 
@@ -158,8 +159,12 @@ fn check_conflicts(graphs: &[ValidGraph<'_>]) -> Result<(), ValidationError> {
     let mut first_nodes = HashMap::new();
     for (graph_index, graph) in graphs.iter().enumerate() {
         for (node_index, node) in graph.nodes.iter().enumerate() {
+            // A node without `idf` has no properties that could differ.
+            let Some(idf) = &node.idf else {
+                continue;
+            };
             let &mut (first_graph, first_node, first) = first_nodes
-                .entry((node.node_type, node.idf.as_str()))
+                .entry((node.node_type, idf.as_str()))
                 .or_insert((graph_index, node_index, node.properties));
             let mut properties = node.node_type.properties().iter().map(|p| p.name);
             if let Some(property) =
@@ -171,7 +176,7 @@ fn check_conflicts(graphs: &[ValidGraph<'_>]) -> Result<(), ValidationError> {
                     node_type: node.node_type.to_string(),
                     reason: NodeError::Conflict {
                         property,
-                        idf: node.idf.clone(),
+                        idf: idf.clone(),
                         graph: first_graph,
                         node: first_node,
                     },
@@ -258,15 +263,19 @@ fn connected_facts(
     facts
 }
 
-/// Concatenates the node's type and its key values as is.
+/// Concatenates the key values as is, without the type: it is the other half of the identity.
+/// A node without key values has no `idf`.
 fn calculate_idf(
     graph: &Graph,
     node: &Node,
     node_type: NodeType,
     facts: Option<&BTreeSet<usize>>,
-) -> Result<String, NodeError> {
+) -> Result<Option<String>, NodeError> {
+    if !node_type.has_idf() {
+        return Ok(None);
+    }
     let key = node_type.key();
-    let mut idf = node_type.to_string();
+    let mut idf = String::new();
     if !key.fact.is_empty() {
         // The copies of a fact become one node: they are counted by their values, not by indices.
         let facts = facts
@@ -280,7 +289,7 @@ fn calculate_idf(
         idf.extend(facts);
     }
     idf.push_str(&concatenate(node, key.own)?);
-    Ok(idf)
+    Ok(Some(idf))
 }
 
 fn concatenate(node: &Node, names: &[&'static str]) -> Result<String, NodeError> {
@@ -299,7 +308,7 @@ mod tests {
 
     use super::*;
     use crate::fixtures::{graph, variants};
-    use crate::model::EDGES;
+    use crate::model::{EDGES, Key};
 
     #[test]
     fn every_edge_of_the_data_model_is_valid() {
@@ -344,16 +353,106 @@ mod tests {
         }
     }
 
+    /// The literal values: the node's type is never a part of them.
+    #[test]
+    fn idf_is_the_key_values_only() {
+        const URL: &str = "https://example.com/cigars#1";
+        const TEXT: &str = " Eladio Díaz";
+        const NONE: &str = "no idf";
+        let expected = [
+            (NodeType::Fact, URL),
+            (NodeType::CigarName, TEXT),
+            (NodeType::CigarSeries, TEXT),
+            (NodeType::CigarBrand, TEXT),
+            (NodeType::CigarManufacturer, TEXT),
+            (NodeType::CigarBlendMaster, TEXT),
+            (NodeType::CigarTobaccoLeafType, TEXT),
+            (NodeType::CigarTobaccoAge, TEXT),
+            (NodeType::CigarTobaccoProperty, TEXT),
+            (NodeType::Length, "152.4"),
+            (NodeType::RingGauge, "50"),
+            (NodeType::Vitola, TEXT),
+            (NodeType::CigarStrength, TEXT),
+            (NodeType::CigarBody, TEXT),
+            (NodeType::Image, "https://example.com/1"),
+            (NodeType::Country, TEXT),
+            (NodeType::Price, "https://example.com/cigars#1Shop12.5EUR20"),
+            (NodeType::Flavor, TEXT),
+            (NodeType::CigarBoxpressed, NONE),
+            (NodeType::CigarShortfiller, NONE),
+            (NodeType::Discontinued, NONE),
+            (NodeType::Flavored, NONE),
+            (NodeType::Video, "https://example.com/1"),
+            (NodeType::Description, URL),
+            (NodeType::Review, URL),
+            (NodeType::BeverageName, TEXT),
+            (NodeType::BeverageBrand, TEXT),
+            (NodeType::BeverageStrength, TEXT),
+            (NodeType::BeverageBody, TEXT),
+            (NodeType::FoodName, TEXT),
+            (NodeType::FoodBrand, TEXT),
+            (NodeType::FoodStrength, TEXT),
+            (NodeType::FoodBody, TEXT),
+            (NodeType::Place, TEXT),
+            (NodeType::WeatherCondition, TEXT),
+        ];
+        let ends = EDGES
+            .iter()
+            .filter(|(from, ..)| *from == NodeType::Fact)
+            .flat_map(|&(from, edge_type, ends)| {
+                ends.iter().map(move |&to| graph(from, edge_type, to).0)
+            });
+        let input: Vec<_> = ends.collect();
+        let mut got = BTreeMap::new();
+        for graph in &check(&input).unwrap() {
+            for node in &graph.nodes {
+                got.insert(node.node_type, node.idf.clone());
+            }
+        }
+        let expected = expected.map(|(node_type, idf)| {
+            let idf = (idf != NONE).then(|| idf.to_owned());
+            (node_type, idf)
+        });
+        assert_eq!(got, BTreeMap::from(expected));
+        assert_eq!(got.len(), NodeType::ALL.len());
+    }
+
+    /// Only the key values count: a type can be renamed without changing any `idf`.
+    #[test]
+    fn idf_does_not_depend_on_the_type() {
+        let mut idfs: BTreeMap<Vec<String>, BTreeMap<NodeType, Option<String>>> = BTreeMap::new();
+        for &(from, edge_type, ends) in EDGES {
+            for &to in ends {
+                let (graph, _) = graph(from, edge_type, to);
+                for node in &check(std::slice::from_ref(&graph)).unwrap()[0].nodes {
+                    let Key { fact, own } = node.node_type.key();
+                    let fact = fact.iter().map(|name| &graph.nodes[0].properties[*name]);
+                    let own = own.iter().map(|name| &node.properties[*name]);
+                    let values = fact.chain(own).map(ToString::to_string).collect();
+                    let idfs = idfs.entry(values).or_default();
+                    idfs.insert(node.node_type, node.idf.clone());
+                }
+            }
+        }
+        for idfs in idfs.values() {
+            let distinct: BTreeSet<_> = idfs.values().collect();
+            assert_eq!(distinct.len(), 1, "{idfs:?}");
+        }
+    }
+
     #[test]
     fn numbers_in_idf_have_the_shortest_form() {
         for (mm, idf) in [
-            (152.0, "Length152"),
-            (0.1, "Length0.1"),
-            (1e21, "Length1000000000000000000000"),
+            (152.0, "152"),
+            (0.1, "0.1"),
+            (1e21, "1000000000000000000000"),
         ] {
             let (mut graph, _) = graph(NodeType::Fact, EdgeType::Shape, NodeType::Length);
             graph.nodes[1] = Node::new(NodeType::Length).with("mm", mm);
-            assert_eq!(check(&[graph]).unwrap()[0].nodes[1].idf, idf);
+            assert_eq!(
+                check(&[graph]).unwrap()[0].nodes[1].idf.as_deref(),
+                Some(idf)
+            );
         }
     }
 
@@ -373,7 +472,7 @@ mod tests {
                             node_type: node.r#type.clone(),
                             reason: NodeError::Conflict {
                                 property,
-                                idf: idfs[index].clone(),
+                                idf: idfs[index].clone().unwrap(),
                                 graph: 0,
                                 node: index,
                             },

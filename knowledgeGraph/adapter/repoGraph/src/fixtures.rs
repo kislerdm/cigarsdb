@@ -5,10 +5,14 @@ use crate::model::{EdgeType, NodeType, PropertyType};
 
 pub(crate) const URL: &str = "https://example.com/cigars#1";
 
-/// A valid node of every type with all its properties, and its `idf`.
-pub(crate) fn node(node_type: NodeType) -> (Node, String) {
+/// A valid node of every type with all its properties, and its `idf`, if it has one.
+pub(crate) fn node(node_type: NodeType) -> (Node, Option<String>) {
     let node = Node::new(node_type);
-    let (node, key) = match node_type {
+    let (node, idf) = match node_type {
+        NodeType::CigarBoxpressed
+        | NodeType::CigarShortfiller
+        | NodeType::Discontinued
+        | NodeType::Flavored => return (node, None),
         NodeType::Fact => (
             node.with("url", URL).with("createdAt", 1_767_139_200_i64),
             URL,
@@ -28,13 +32,9 @@ pub(crate) fn node(node_type: NodeType) -> (Node, String) {
         ),
         NodeType::Length => (node.with("mm", 152.4), "152.4"),
         NodeType::RingGauge => (node.with("v", 50), "50"),
-        NodeType::CigarBoxpressed
-        | NodeType::CigarShortfiller
-        | NodeType::Discontinued
-        | NodeType::Flavored => (node, ""),
         _ => (node.with("v", " Eladio Díaz"), " Eladio Díaz"),
     };
-    (node, format!("{node_type}{key}"))
+    (node, Some(idf.to_owned()))
 }
 
 /// The nodes with the same `idf` as the one of [`node`], and another set of properties: every
@@ -63,7 +63,11 @@ pub(crate) fn variants(node_type: NodeType) -> Vec<(&'static str, Node)> {
 }
 
 /// The smallest valid graph with the edge as the last one, and the expected `idf` values.
-pub(crate) fn graph(from: NodeType, edge_type: EdgeType, to: NodeType) -> (Graph, Vec<String>) {
+pub(crate) fn graph(
+    from: NodeType,
+    edge_type: EdgeType,
+    to: NodeType,
+) -> (Graph, Vec<Option<String>>) {
     let mut graph = Graph::default();
     let mut idfs = vec![];
     let mut add = |graph: &mut Graph, node_type| {

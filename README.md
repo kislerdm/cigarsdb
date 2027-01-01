@@ -322,11 +322,11 @@ Requirements:
   - the combination of the start node's type, the edge's type and the end node's type is defined in the data model, e.g., `Fact-[:shape]->Vitola`.
   - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`. The exact duplicates of a `Fact` count as one.
   - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
-- `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type` and `idf`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The input is rejected if the caller provides `idf`.
+- `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type`, i.e. the label, and `idf` as two separate criteria, or by `type` alone if it has no key values, e.g., `Flavored`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The `idf` does not contain the `type`, so that a label can be renamed without updating any stored `idf`. The input is rejected if the caller provides `idf`.
 - `Write` takes the input as the full current state of its nodes. The logic is the same for every node type:
   - the stored active edges that start at a node of the input, and are missing in the input, are deleted: their type `<type>` is changed to `had_<type>`.
   - the deleted edges that are in the input again are restored: the prefix `had_` is removed.
-  - `identifier` and all other properties of the edge are preserved in both cases. The edges are compared by the type, the start node and the end node.
+  - `identifier` and all other properties of the edge are preserved in both cases. The edges are compared by the type, the start node and the end node, and the nodes by `type` and `idf`, or by `type` alone if it has no `idf`.
   - the edges of the same node in several graphs of the array are united before the comparison.
   - the edges that end at a node of the input, and start at a node that is not in the input, are left intact, as well as the nodes that are not in the input, and their edges. The nodes are never deleted.
 - The caller has to provide all edges of a node in a single `Write` call: a second call with other edges of the same node deletes the ones of the first call, also within the same run.
@@ -351,8 +351,12 @@ Tests:
 - Verify `Write` failure if `idf` is provided by the caller.
 - Verify `Write` failure if a `Description`, `Review`, or `Price` is not connected to exactly one `Fact` in the same `Graph`.
 - Verify `Write` failure if the nodes with the same `type` and `idf` have different properties, or a property is missing in one of them, given every node type, in one graph and across the graphs of the array, and that nothing is stored, use the in-memory database.
-- Verify the `idf` value of every node type, use the in-memory database.
-- Verify that the equal nodes of the input are merged into one, also if a `Price` is connected to the duplicates of its `Fact`, and that the nodes of different types with the same `idf` are not, e.g., `Flavor` with `v` "ed" and `Flavored`, use the in-memory database.
+- Verify the `idf` value of every node type, that the types without key values have none, and that it does not depend on the type if the key values are equal, use the in-memory database.
+- Verify that the nodes of different types with the same `idf` are stored as different nodes, each with its own edges, e.g., `CigarName` and `Vitola` "Toro", or `RingGauge` 50 and `Length` 50, in one graph, in several graphs of the array and in two calls, use the in-memory database.
+- Verify that changing, deleting and restoring the edge to one of the nodes with the same `idf` leaves the other ones intact, and that `nodeUpdated` and `edgeDeleted` are recorded only for the affected nodes, use the in-memory database.
+- Verify that the nodes of different types with the same `idf` and different properties are valid in one input.
+- Verify that `CigarBoxpressed`, `CigarShortfiller`, `Discontinued` and `Flavored` are stored as a single node each, without any property, if several `Fact`s, calls and runs have them, and that the edge of one `Fact` to them is deleted and restored without an effect on the other edges, use the in-memory database.
+- Verify that the equal nodes of the input are merged into one, also if a `Price` is connected to the duplicates of its `Fact`, use the in-memory database.
 - Verify that the existing node of every type gets the properties of the input, and that all previous properties are preserved in `nodeUpdated`, use the in-memory database.
 - Verify that the property missing in the input is removed from the existing node, and that its value is preserved in `nodeUpdated`, use the in-memory database.
 - Verify that the unchanged price updates `lastCheckedAt` of the existing `Price`, that the changed price creates a new `Price` next to the existing ones, and that the price returning to an earlier value updates the `Price` with that value, use the in-memory database.
@@ -594,8 +598,8 @@ Edges:
   - Review-[:reviews]->BeverageBrand
 ```
 
-- Every node has the required attribute `idf` that uniquely identifies the node. The nodes with the same type and `idf` are merged into one.
-  - `idf` is the concatenation of the node's type and its key values in the order listed below, without a separator, e.g., `CigarBlendMasterEladio Díaz`, or `RingGauge50`. The values are used as is, the numbers are converted to strings.
+- Every node is identified by two separate criteria: its label, i.e. the node's type, and the attribute `idf`, which is required except for the types without key values. The `idf` does not contain the label, so that a label can be renamed without updating any stored `idf`. The nodes with the same type and `idf` are merged into one. The nodes of different types can have the same `idf`, e.g., `CigarName` and `Vitola` "Toro", and stay different nodes.
+  - `idf` is the concatenation of the node's key values in the order listed below, without the node's type, and without a separator, e.g., `Eladio Díaz` for a `CigarBlendMaster`, `50` for a `RingGauge`, or the `url` for a `Fact`. The values are used as is, the numbers are converted to strings.
   - The key values are:
     - `Fact`: `url`.
     - `Image`, `Video`: `url`.
@@ -603,7 +607,7 @@ Edges:
     - `Price`: `url` of the `Fact` that the node is connected to, `shopName`, `v`, `originalCurrency`, `unit`.
     - `Length`: `mm`.
     - `RingGauge`: `v`.
-    - `CigarBoxpressed`, `CigarShortfiller`, `Discontinued`, `Flavored`: none, `idf` is the node's type.
+    - `CigarBoxpressed`, `CigarShortfiller`, `Discontinued`, `Flavored`: none. They have no `idf`, and no other property: all nodes of such a type are the same, so their merge and recreation are always identical, and the label alone identifies them. A database has at most one node of each of these types.
     - all other nodes: `v`.
   - `idf` of the system node `Commit` is the run ID.
   - When a node is merged into the existing node with the same type and `idf`, the existing node gets the properties of the merged one, whatever its type:

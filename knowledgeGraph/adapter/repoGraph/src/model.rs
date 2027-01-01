@@ -137,7 +137,9 @@ impl fmt::Display for PropertyType {
     }
 }
 
-/// The property that identifies a node, calculated by the client.
+/// The property that identifies a node together with its type, calculated by the client.
+///
+/// It does not depend on the name of the type: a type can be renamed without updating it.
 pub(crate) const IDF: &str = "idf";
 
 /// The system node of an execution that changed the graph.
@@ -183,7 +185,8 @@ const fn optional(name: &'static str, value_type: PropertyType) -> Property {
     }
 }
 
-/// The values that identify a node, in the order of their concatenation in `idf`.
+/// The values that identify a node within its type, in the order of their concatenation in `idf`.
+/// Without any value, the node has no `idf`, see [`NodeType::has_idf`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Key {
     /// The properties of the only `Fact` the node is connected to. Empty if it does not depend on
@@ -258,6 +261,15 @@ impl NodeType {
             | Self::Place
             | Self::WeatherCondition => TEXT,
         }
+    }
+
+    /// Whether the nodes are identified by their type and `idf`.
+    ///
+    /// The nodes of a type without key values have no `idf`: they are all the same, so the type
+    /// alone identifies the only one. This is the only place that tells them apart.
+    pub(crate) const fn has_idf(self) -> bool {
+        let Key { fact, own } = self.key();
+        !fact.is_empty() || !own.is_empty()
     }
 
     pub(crate) const fn key(self) -> Key {
@@ -474,6 +486,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Nothing tells two nodes without `idf` apart, so there is nothing that could differ.
+    #[test]
+    fn types_without_idf_have_no_properties() {
+        let types: Vec<_> = NodeType::ALL.iter().filter(|t| !t.has_idf()).collect();
+        assert_eq!(
+            types,
+            [
+                &NodeType::CigarBoxpressed,
+                &NodeType::CigarShortfiller,
+                &NodeType::Discontinued,
+                &NodeType::Flavored,
+            ]
+        );
+        assert!(types.iter().all(|t| t.properties().is_empty()));
     }
 
     #[test]
