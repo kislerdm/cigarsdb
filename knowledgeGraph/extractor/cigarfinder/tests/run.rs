@@ -382,7 +382,8 @@ async fn pages_both_categories() {
 async fn runs_no_more_than_cc_limit_requests_at_a_time() {
     let harness = Harness::new();
 
-    harness.run(4, catalogue(250, 1)).await.unwrap();
+    // 14 pages: far more than `cc_limit` are left after the first one
+    harness.run(4, catalogue(700, 1)).await.unwrap();
 
     assert_eq!(harness.world.requests.lock().unwrap().1, 4);
 }
@@ -494,7 +495,7 @@ async fn goes_on_after_a_failed_page_and_fails_at_the_end() {
 #[tokio::test]
 async fn stops_after_a_failed_batch() {
     let harness = Harness::new();
-    let server = catalogue_but(250, 20, |_, page| {
+    let server = catalogue_but(320, 20, |_, page| {
         (page == 4 || page == 5).then(|| (500, String::new()))
     });
 
@@ -596,7 +597,7 @@ async fn stops_if_the_paging_is_ignored() {
     for (cc_limit, served, first, last) in [(2, 1, 2, 3), (1, 1, 2, 2), (2, 5, 6, 7)] {
         let harness = Harness::new();
         let server: Server = Box::new(move |category, page| {
-            let (_, listed) = page_of(category, page.min(served), 350);
+            let (_, listed) = page_of(category, page.min(served), 700);
             (200, listed)
         });
 
@@ -644,12 +645,12 @@ async fn goes_on_if_a_category_lists_the_records_of_another_one() {
     let harness = Harness::new();
 
     harness
-        .run(2, Box::new(|_, page| page_of(1, page, 70)))
+        .run(2, Box::new(|_, page| page_of(1, page, 220)))
         .await
         .unwrap();
 
-    assert_eq!(harness.stored(), ids(1, 70));
-    let listing = json!({"count": 70, "distinct": 70, "difference": 0});
+    assert_eq!(harness.stored(), ids(1, 220));
+    let listing = json!({"count": 220, "distinct": 220, "difference": 0});
     assert_eq!(
         harness.line("extraction finished")["categories"],
         json!({"1": listing, "3": listing})
@@ -664,7 +665,7 @@ async fn stops_after_a_write_error() {
     };
     let harness = Harness::failing_database(Some((1, full_disk)));
 
-    let error = harness.run(2, catalogue(150, 20)).await.unwrap_err();
+    let error = harness.run(2, catalogue(320, 20)).await.unwrap_err();
 
     assert!(matches!(error, RunError::Write(_)), "{error}");
     assert_eq!(harness.fetches(), [(1, 1), (1, 2), (1, 3)]);
@@ -678,7 +679,7 @@ async fn stops_after_a_write_error() {
 async fn stops_and_reports_a_panic_of_the_database() {
     let harness = Harness::failing_database(Some((1, || panic!("a broken index"))));
 
-    let error = harness.run(2, catalogue(150, 20)).await.unwrap_err();
+    let error = harness.run(2, catalogue(320, 20)).await.unwrap_err();
 
     assert!(matches!(error, RunError::WriteTask(_)), "{error}");
     assert_eq!(harness.fetches().len(), 3);
@@ -781,8 +782,9 @@ async fn fails_at_the_end_if_a_category_is_empty() {
 async fn ends_a_category_at_an_empty_page_behind_its_count() {
     for cc_limit in [1, 2, 3] {
         let harness = Harness::new();
+        // 4 pages, then 2: with a `cc_limit` of 2, the page 4 is a batch of one empty page
         let server: Server = Box::new(|category, page| match (category, page) {
-            (1, 1 | 2) => page_of(1, page, 150),
+            (1, 1 | 2) => page_of(1, page, 170),
             (1, _) => page_of(1, page, 100),
             _ => page_of(category, page, 1),
         });
@@ -978,10 +980,10 @@ fn without_stamps(graphs: &[Graph]) -> Vec<Graph> {
 async fn writes_the_same_nodes_in_a_second_run() {
     let harness = Harness::new();
 
-    harness.run(3, catalogue(100, 20)).await.unwrap();
+    harness.run(3, catalogue(320, 60)).await.unwrap();
     let first = harness.repository.graphs.lock().unwrap().clone();
     harness
-        .run_at(START + 86_400, 3, catalogue(100, 20))
+        .run_at(START + 86_400, 3, catalogue(320, 60))
         .await
         .unwrap();
     let graphs = harness.repository.graphs.lock().unwrap().clone();

@@ -1,0 +1,5 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-sonnet-5-6 (Sonnet 5.6)
+- level: xhigh
+- summary: Reviewed 9d19329f5. Findings: scenarios had fewer pages than with 15 records a page, some still passing unchanged. `ends_a_category_at_an_empty_page_behind_its_count` no longer covered `records == 0` in `has_other_page`, and the `ccLimit` test passed with unlimited requests. Fixed: the page counts in `tests/run.rs`; 13 temporary mutants of `src/run.rs` are now caught or missed as by the old tests. Missed by both: `<=` → `<` for an empty page, and the largest `count` of a batch → the last one. Next time: when a size changes, compare the page count of every scenario, also of the passing ones.
