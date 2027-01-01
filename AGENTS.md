@@ -11,6 +11,7 @@ Cigars knowledge graph: extract data from the sources in `sources.yaml`, merge i
   - Decides which skills, model and reasoning level each agent uses.
   - Points a new worker to the session summary left by the previous worker.
   - Launches a reviewer only when a worker has reported a step as completed.
+  - For a new extractor: writes its mapping to `sources.yaml` after the worker's initial implementation, and gets the user's feedback on it before it launches the reviewer.
   - Notifies the user in the app when the request is delivered, or when the work is blocked.
 - **Worker:** an agent started by the orchestrator to deliver a task in steps. It executes a single step, and then stops.
   - Splits the task into steps, or continues from the session summary it was pointed to.

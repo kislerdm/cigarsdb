@@ -30,6 +30,7 @@
 - Added the conversion of a single cigar of the humidordb.com API to a graph of the data model to the extractor `humidordb`: values are stored as sent, hidden cigars are not stored, unreadable values are reported, the cigar type and shape are ignored, `familyName` is the series only without a `line`, and a cigar with a malformed `hidden` fails.
 - Added the run of the extractor `humidordb`: it takes the brands one after another, fetches their cigars in batches of `ccLimit` concurrent requests, each id once, and stores each batch; it logs every brand, everything left out and the counts of the site that differ from its lists, stops after 20 requests in a row without an answer of the API, and fails if something was lost or nothing was stored.
 - Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests, stores each batch, logs failed pages and everything left out, and fails if pages were lost or nothing was stored.
+- Added the mapping of every field of cigarfinder.com and humidordb.com to the nodes and attributes of the data model to `sources.yaml`. The orchestrator adds it for every new extractor, and gets the user's feedback on it before the review.
 
 ## 0.5.0 - 2026-11-23
 

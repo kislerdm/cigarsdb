@@ -46,11 +46,20 @@ Start a new worker for every step. Give it a self-contained brief:
 
 ## 4. Dispatch a reviewer
 
-Launch it only when the worker reported the step as completed, never for a blocked or unfinished step. Its brief contains:
+Launch it only when the worker reported the step as completed, never for a blocked or unfinished step.
+
+If the step is the initial implementation of an extractor's conversion to the graph, get the user's feedback on the mapping first:
+
+1. Write the `mapping` of the source to `sources.yaml` in the worktree of the task, as the worker's code does it: every field of a record. Check it against the fixtures and the code.
+2. Notify the user, show the mapping, and name the fields where the choice is not obvious, with examples of their values. Wait for the feedback.
+3. Correct the `mapping` by the feedback. Do not commit it: the reviewer does.
+
+The reviewer's brief contains:
 
 - its role: reviewer;
 - goal of the step, worktree of the task, commits to review, and path to the worker's session summary;
 - matching prompts from `.agents/reviewers/`, and the skills the worker used;
+- for the mapping of an extractor: the user's feedback, and the order to bring the code and the tests in line with the `mapping` in `sources.yaml`, and to commit it together with the fixes;
 - checks that must pass;
 - what to report: findings, fixes, commits, output of the checks, decisions made, and whether the step has to be redone.
 
@@ -65,7 +74,8 @@ Launch it only when the worker reported the step as completed, never for a block
 Notify the user in the app, in one line:
 
 - when the whole request is delivered;
-- when the work is blocked, e.g., by a decision: name the decision that is needed.
+- when the work is blocked, e.g., by a decision: name the decision that is needed;
+- when the mapping of a new extractor is ready for the user's feedback.
 
 Do not notify after every step. If the tooling has no notifications, say it in the reply.
 

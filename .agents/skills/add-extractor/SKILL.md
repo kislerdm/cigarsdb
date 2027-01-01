@@ -55,6 +55,7 @@ knowledgeGraph/extractor/<source>/
 
 ## Mapping to the graph
 
+- `mapping` of the source in `sources.yaml` defines which field goes to which `{{nodeType}}.{{attr}}`: every field of a record, or `null` if it is not stored. For a new extractor the orchestrator writes it after the initial implementation and gets the user's feedback before the review, see the `dispatch` skill: the worker reports the target of every field, and the reviewer brings the code in line with the confirmed `mapping`. Later, change both together. Do not repeat the mapping in `.decisions/`.
 - Follow the README data model exactly. Each scraped page produces one `Fact` (`url`, `createdAt`) linked to value nodes by the listed edge types.
 - **Always preserve the original values.** Write texts exactly as the source has them: no synonyms, no change of case, nothing cut off or rephrased. Only these conversions are allowed:
   - a text that holds a number becomes the number, e.g. ring gauge `"50"` → `50`;

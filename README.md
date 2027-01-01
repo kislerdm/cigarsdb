@@ -637,6 +637,7 @@ TODO
 ## Data Sources
 
 The data sources are listed in the file [sources.yaml](sources.yaml).
+For every source with an extractor, `mapping` maps every field of its records to `{{nodeType}}.{{attr}}` of the [Data Model](#the-knowledge-graph), or to `null` if the field is not stored.
 
 ## Repo Structure
 

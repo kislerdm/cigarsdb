@@ -291,8 +291,127 @@ html:
   search: https://www.smokingpipes.com/smokingpipesblog/single.cfm/post/the-art-cigar-pairing-with-ferio-tegos-michael-herklots
   detailFilters: []
 # restful api with application/json response type
+#
+# mapping: every field of a source's record -> {{nodeType}}.{{attr}} of the data model in README.md.
+# - null: the field is not stored. A comment tells if it is used otherwise.
+# - a list: the field fills several nodes.
+# - several fields with the same target: the first one that states a value is taken.
+# - values are stored as sent. Only numbers are parsed, lengths are converted to mm, and lists of
+#   flavors and the countries of a tobacco are split.
+# Not from a field: Fact.createdAt is the time of the extraction.
 rest:
 -
   url: https://cigarfinder.com/api/v1/products/
+  # record: an item of `products`
+  mapping:
+    id: Fact.url # https://cigarfinder.com/api/v1/products/{{id}}
+    name: CigarName.v
+    brand_name: CigarBrand.v # unless it names a category, e.g. "Flavored Cigars"
+    description: Description.v
+    price: Price.v # US cents, hence Price.originalCurrency is "US cents"
+    refreshed_at: Price.lastCheckedAt
+    seller: Price.shopName
+    quantity: Price.unit # number of cigars. Two different ones in a record: no Price
+    ring: RingGauge.v
+    length: Length.mm
+    shape: Vitola.v
+    country: Country.v # edge manufacturing
+    wrapper: [CigarTobaccoLeafType.v, Country.v] # edge wrapper
+    filler: [CigarTobaccoLeafType.v, Country.v] # edge filler
+    strength: CigarStrength.v
+    image_url: Image.url # all images are stored, not only the first one
+    link_to_image: Image.url
+    specifications:
+      quantity: Price.unit
+      type: Price.unit
+      ring: RingGauge.v
+      length: Length.mm
+      length_unit: null # unit of both lengths, inches if it is missing
+      shape: Vitola.v
+      country: Country.v # edge manufacturing
+      origin: Country.v # edge manufacturing
+      wrapper: [CigarTobaccoLeafType.v, Country.v] # edge wrapper
+      wrapper_shade: CigarTobaccoProperty.v # edge wrapper
+      binder: [CigarTobaccoLeafType.v, Country.v] # edge binder
+      filler: [CigarTobaccoLeafType.v, Country.v] # edge filler
+      fillers: [CigarTobaccoLeafType.v, Country.v] # edge filler
+      strength: CigarStrength.v
+      flavor: Flavor.v # one node per flavor
+      image_urls: Image.url # one node per url
+      accessory_type: null
+      available: null
+      burn_time: null
+      capacity: null
+      color: null
+      country_fltr: null
+      filler_fltr: null
+      "item_#": null
+      length_fltr: null
+      made: null
+      material: null
+      packaging: null
+      quantity_per_packaging: null
+      ring_fltr: null
+      scent: null
+      sku: null
+      stock: null
+      strength_fltr: null
+      vitola_fltr: null
+      wicks: null
+      wrapper_fltr: null
+    category_id: null # only 1 (Cigars) and 3 (Machine Made Cigars) are stored
+    buy_url: null
+    category_description: null
+    category_title: null
+    click_link: null
+    code_price: null
+    country_fltr: null
+    created_at: null
+    discount: null
+    favorite: null
+    featured_promo_active: null
+    featured_promo_code: null
+    featured_promo_end: null
+    featured_promo_start: null
+    featured_promo_text: null
+    link: null # page of the seller
+    old_price: null
+    product_type: null
+    purchased_at: null
+    rating: null
+    resource_id: null
+    ring_fltr: null
+    shape_fltr: null
+    slug: null
+    status: null
+    stores_count: null
+    strength_fltr: null
+    title: null
+    updated_at: null
+    views: null
+    wrapper_fltr: null
 -
   url: https://humidordb.com/api/community-cigars
+  # record: `cigar` of a single cigar. The responses with the brands, their lines and the sizes only
+  # give the ids of the cigars.
+  mapping:
+    id: Fact.url # https://humidordb.com/api/user-submitted-cigars/{{id}}, or community-cigars/{{id}}
+    brand: CigarBrand.v
+    line: CigarSeries.v
+    familyName: CigarSeries.v
+    vitola: Vitola.v
+    description: Description.v
+    ringGauge: RingGauge.v
+    lengthInches: Length.mm
+    country: Country.v # edge manufacturing
+    discontinued: Discontinued # only if true. The node has no attributes
+    wrapper: [CigarTobaccoLeafType.v, Country.v] # edge wrapper
+    strength: CigarStrength.v
+    hidden: null # a hidden cigar is not stored
+    cigarType: null
+    shape: null
+    familyKey: null
+    slug: null
+    createdAt: null
+    updatedAt: null
+    userId: null # ID of a member: must never be read, stored or logged
