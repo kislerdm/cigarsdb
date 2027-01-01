@@ -30,7 +30,7 @@ const FLAVOURS: [&str; 12] = [
     "Gras",
     "Frucht",
     "Creme",
-    "Suess",
+    "Süß",
     "Nuss",
     "Schokolade",
     "Kaffee",

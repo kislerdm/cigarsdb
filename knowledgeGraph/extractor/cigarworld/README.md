@@ -15,6 +15,45 @@ Extracts series and cigars from <https://www.cigarworld.de/> (German pages).
 
 The information of a brand comes from its brand page, e.g. `https://www.cigarworld.de/davidoff`, which a series page links to. Each brand page is read once, when a series first links to it.
 
+## Run
+
+From `knowledgeGraph/`:
+
+```sh
+cargo run --release --locked -p extractor_cigarworld -- \
+  --kind extractor --name cigarworld --gitSha "$(git rev-parse HEAD)" \
+  --config '{"ccSeriesLimit": 5, "ccCigarLimit": 10}' \
+  --logPath cigarworld.log
+```
+
+The graphs are stored in `cigarworld.rl`, unless `dbPath` says otherwise.
+
+### Arguments
+
+The ones of `adapter_cli`, and two of this extractor:
+
+| Argument | Max number of concurrent requests of | Default |
+|---|---|---|
+| `ccSeriesLimit` | series pages, and brand pages | 5 |
+| `ccCigarLimit` | cigar pages. Also the max number of graphs of a write | 10 |
+
+- They are keys of the JSON of `--config` only, whole numbers of at least 1: not flags of the command line, and not keys of the file of `configPath`, which are both rejected. `--help` does not list them.
+- The extractor takes them out of the JSON, and `adapter_cli` reads the rest.
+- `ccLimit` is not used: `adapter_cli` accepts it, and it has no effect.
+
+### Storage
+
+- The brand and series graphs of a batch of series are stored before their cigars are read.
+- A page is requested once per run, and stored once under its canonical url, also if several links name it.
+- The magazine ratings of a cigar are part of its graph.
+
+### Failures
+
+- A page that fails does not stop the run. The run ends with an error, if a page failed, or no cigar could be stored.
+- The run stops after 20 requests in a row that give no page of the site, e.g. no answer, status 403, or the page of a firewall. Status 400, 404, 410, and a page of the site that cannot be read, end the row.
+- A failed write stops the run.
+- It also stops without the first page of the listing, and if a page of the listing links the same series as the page before: the paging would not work.
+
 ## Rules
 
 - Samplers are skipped, and user reviews are not stored.
@@ -44,7 +83,7 @@ Each magazine rating with a text is a `Review` node: the text is `v`, the magazi
 
 The aromas come from the first aroma wheel of a cigar page, the average: the attribute `data-content` of the tag `canvas.aromaimg`. The other wheels of the page belong to user reviews and are not read. Each digit is the score of one flavour, in this order:
 
-`Holz`, `Pfeffer`, `Gras`, `Frucht`, `Creme`, `Suess`, `Nuss`, `Schokolade`, `Kaffee`, `Toast`, `Leder`, `Erde`
+`Holz`, `Pfeffer`, `Gras`, `Frucht`, `Creme`, `Süß`, `Nuss`, `Schokolade`, `Kaffee`, `Toast`, `Leder`, `Erde`
 
 Each flavour is a `Flavor` node, connected to the `Fact` with the edge `experience`. The property `weight` of the edge is the share of the score in the sum of all scores of the wheel, e.g. "634263423344" has the sum 44, so that `Holz` gets 6/44.
 

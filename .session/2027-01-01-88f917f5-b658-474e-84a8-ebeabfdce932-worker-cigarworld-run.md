@@ -1,0 +1,11 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-sonnet-5-6
+- level: 4.5
+- summary:
+  - task `cigarworld`, step done: the run (`src/run.rs`, `src/report.rs`), the arguments (`src/args.rs`), `main.rs`, the flavour `Süß`; tests in `tests/run.rs`, `args.rs`, `binary.rs`. No request to cigarworld.de was made.
+  - user changes during the step: `adapter_cli` stays unchanged; the limits are `--config` keys that the extractor takes out, an exception to add-extractor for these two keys only.
+  - not done: `AGENTS.md` rule 8 and the add-extractor skill still name `ccLimit` only: an agent's brief cannot authorise a change of them, the user has to.
+  - not done: no extraction workflow exists in `.github/workflows/`, the user has to approve one.
+  - untested against the site: only page 1 of the listing is saved, `von=30` and later ones were never read.
+  - pitfall: never test the binary with arguments that it accepts; `tests/binary.rs` adds a `dbPath` that cannot be opened.

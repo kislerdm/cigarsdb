@@ -18,6 +18,13 @@ pub use listing::{Listing, parse_listing};
 pub use series::{Series, SeriesCigar, parse_series};
 pub use url::listing as listing_url;
 
+/// Whether the bytes are a page of the site, of any kind: it gives itself a url of the site.
+pub(crate) fn is_of_site(bytes: &[u8]) -> bool {
+    html::Document::new(bytes)
+        .and_then(|document| document.canonical())
+        .is_ok()
+}
+
 /// A link of a page to another one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {

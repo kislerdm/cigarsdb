@@ -786,12 +786,19 @@ dependencies = [
 name = "extractor_cigarworld"
 version = "0.0.0"
 dependencies = [
+ "adapter_cli",
+ "adapter_http",
+ "adapter_logging",
  "adapter_repo_graph",
+ "async-trait",
  "extractor_values",
+ "futures-util",
  "scraper",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

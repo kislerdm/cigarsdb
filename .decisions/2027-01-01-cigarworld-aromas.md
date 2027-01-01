@@ -1,1 +1,1 @@
-cigarworld average aroma wheel: `Flavor` per digit, `weight` = digit / sum of all digits. A 0 gives no flavour. Names as listed by user.
+cigarworld average wheel: `Flavor` per digit, `weight` = digit / sum. A 0 gives none. Names as the site spells them, e.g. `Süß`. By user.
