@@ -5,14 +5,17 @@
 //! converted to millimetres, and a tobacco follows the rule of all extractors, see
 //! [`extractor_values::tobacco`]. A missing value, or a placeholder, gives no edge.
 //!
-//! All edges of a graph start at its `Fact`, whose `url` is the one of the page. Hence the graphs of
-//! different pages share their value nodes, e.g. the `CigarBrand`, and can be written in any
-//! batches. The graph of a page must be written whole, and only once in a run.
+//! The edges of a graph start at its `Fact`, whose `url` is the one of the page, and for a cigar also
+//! at the `Fact` and the `Review` of each magazine rating, whose `url` has a fragment in addition.
+//! Hence the graphs of different pages share their value nodes only, e.g. the `CigarBrand`, and can
+//! be written in any batches. The graph of a page must be written whole, and only once in a run.
 
-use adapter_repo_graph::{EdgeType, Graph, Node, NodeType, validate};
-use extractor_values::{Tobacco, is_placeholder};
+use std::collections::HashSet;
 
-use crate::page::{Attributes, Brand, Cigar, Offer, Series};
+use adapter_repo_graph::{Edge, EdgeType, Graph, Node, NodeType, validate};
+use extractor_values::{Tobacco, is_german_placeholder, is_placeholder};
+
+use crate::page::{Aroma, Attributes, Brand, Cigar, MagazineRating, Offer, Series};
 
 /// The name of the shop whose prices the cigar pages state, as the site names itself.
 const SHOP: &str = "Cigarworld";
@@ -20,7 +23,24 @@ const SHOP: &str = "Cigarworld";
 const DISCONTINUED_BADGE: &str = "Auslaufartikel";
 /// The availability of a package that is not sold anymore: its price is not a current one.
 const DISCONTINUED_PACKAGE: &str = "http://schema.org/Discontinued";
-/// The index of the `Fact` in the graph.
+/// The flavours in the order of the digits of an aroma wheel.
+const FLAVOURS: [&str; 12] = [
+    "Holz",
+    "Pfeffer",
+    "Gras",
+    "Frucht",
+    "Creme",
+    "Suess",
+    "Nuss",
+    "Schokolade",
+    "Kaffee",
+    "Toast",
+    "Leder",
+    "Erde",
+];
+/// The start of the fragment of the url of a magazine rating.
+const MAGAZINE_RATING: &str = "magazinbewertung";
+/// The index of the `Fact` of the page in the graph.
 const FACT: usize = 0;
 
 /// The values of a `Fact` that are set by the run of the extractor.
@@ -33,7 +53,7 @@ pub struct Stamp {
 /// The graph of a page.
 #[derive(Debug, PartialEq)]
 pub struct Conversion {
-    /// The graph, with the `Fact` as the first node. It follows the data model.
+    /// The graph, with the `Fact` of the page as the first node. It follows the data model.
     pub graph: Graph,
     /// The values that are left out of the graph, because they cannot be read.
     pub unread_values: Vec<UnreadValue>,
@@ -109,8 +129,9 @@ pub fn series_graph(series: &Series, stamp: &Stamp) -> Result<Conversion, NoGrap
     builder.finish()
 }
 
-/// Converts a cigar to the graph of the `Fact` of its page. The prices of the packages that are
-/// discontinued are left out, and so are the ratings, as the data model cannot hold them.
+/// Converts a cigar to the graph of the `Fact` of its page, and of one more `Fact` per magazine
+/// rating with a text. The prices of the packages that are discontinued are left out, and so are the
+/// ratings of the users, except for the average of their aroma wheels.
 ///
 /// # Errors
 ///
@@ -121,18 +142,20 @@ pub fn cigar_graph(cigar: &Cigar, stamp: &Stamp) -> Result<Conversion, NoGraph> 
     builder.origin(cigar);
     builder.tobaccos(&cigar.attributes);
     builder.shape(&cigar.attributes);
+    builder.aroma(cigar.aroma.as_ref());
     for offer in &cigar.offers {
         builder.price(offer, stamp);
     }
     for url in &cigar.images {
         builder.image("images", Some(url));
     }
+    builder.magazine_ratings(cigar, stamp);
     builder.finish()
 }
 
 /// The value, unless it is missing, or a placeholder.
 fn stated(value: Option<&str>) -> Option<&str> {
-    value.filter(|value| !is_placeholder(value))
+    value.filter(|value| !is_placeholder(value) && !is_german_placeholder(value))
 }
 
 /// The length in millimetres of "5.625 inches / 14.29 cm": of the first of the two that can be
@@ -150,14 +173,33 @@ fn count(text: &str) -> Option<i64> {
     text.parse().ok().filter(|&count| digits && count > 0)
 }
 
-/// A positive price written with digits and a decimal point, e.g. "21.40".
-fn amount(text: &str) -> Option<f64> {
+/// A number written with digits and a decimal point, e.g. "21.40".
+fn decimal(text: &str) -> Option<f64> {
     let digits = text
         .bytes()
         .all(|byte| byte.is_ascii_digit() || byte == b'.');
     text.parse()
         .ok()
-        .filter(|&amount: &f64| digits && amount > 0.0 && amount.is_finite())
+        .filter(|number: &f64| digits && number.is_finite())
+}
+
+/// The scores of an aroma wheel, a digit per flavour in the order of [`FLAVOURS`].
+fn flavour_scores(digits: &str) -> Option<[i8; FLAVOURS.len()]> {
+    let scores: Option<Vec<i8>> = digits
+        .chars()
+        .map(|digit| i8::try_from(digit.to_digit(10)?).ok())
+        .collect();
+    scores?.try_into().ok()
+}
+
+/// The fragment that tells a magazine rating apart from the other ones of the page, e.g.
+/// "magazinbewertung-finest-tabacco-02-2009". It does not depend on the position of the rating: one
+/// that is added before it must not turn it into another `Fact`.
+fn fragment(magazine: &str, issue: Option<&str>) -> String {
+    let text = format!("{MAGAZINE_RATING} {magazine} {}", issue.unwrap_or_default()).to_lowercase();
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    words.join("-")
 }
 
 struct Builder {
@@ -244,7 +286,7 @@ impl Builder {
         parsed
     }
 
-    /// Adds the node without properties if the attribute is "Ja".
+    /// Adds the node without properties if the attribute is "Ja". "Nein" is a placeholder.
     fn flag(
         &mut self,
         field: &'static str,
@@ -252,12 +294,8 @@ impl Builder {
         edge_type: EdgeType,
         node_type: NodeType,
     ) {
-        let is_set = self.read(field, value, |value| match value {
-            "Ja" => Some(true),
-            "Nein" => Some(false),
-            _ => None,
-        });
-        if is_set == Some(true) {
+        let is_set = self.read(field, value, |value| (value == "Ja").then_some(()));
+        if is_set.is_some() {
             self.add(edge_type, Node::new(node_type));
         }
     }
@@ -355,7 +393,7 @@ impl Builder {
                 [&attributes.filler_country, &attributes.filler_leaf],
             ),
         ] {
-            for text in texts.into_iter().flatten() {
+            for text in texts.into_iter().filter_map(|text| stated(text.as_deref())) {
                 let Tobacco {
                     leaf_type,
                     countries,
@@ -412,12 +450,88 @@ impl Builder {
         );
     }
 
+    /// The flavours with their shares in the sum of all scores. A score of 0 is no flavour.
+    fn aroma(&mut self, aroma: Option<&Aroma>) {
+        let content = aroma.and_then(|aroma| aroma.content.as_deref());
+        let Some(scores) = self.read("aroma.content", content, flavour_scores) else {
+            return;
+        };
+        let sum: f64 = scores.into_iter().map(f64::from).sum();
+        for (flavour, score) in FLAVOURS.into_iter().zip(scores) {
+            if score > 0 {
+                let node = Node::new(NodeType::Flavor).with("v", flavour);
+                let flavour = self.graph.add_node(node);
+                let edge = Edge::new(EdgeType::Experience, FACT, flavour);
+                self.graph
+                    .edges
+                    .push(edge.with_weight(f64::from(score) / sum));
+            }
+        }
+    }
+
+    /// The magazine ratings that have a text, each with its own `Fact`. They review what the `Fact`
+    /// of the page identifies: the name, the series and the brand.
+    fn magazine_ratings(&mut self, cigar: &Cigar, stamp: &Stamp) {
+        let edges = self.graph.edges.iter();
+        let reviewed: Vec<usize> = edges
+            .filter(|edge| edge.r#type == EdgeType::Id.as_str())
+            .map(|edge| edge.to)
+            .collect();
+        let mut fragments = HashSet::new();
+        for rating in &cigar.magazine_ratings {
+            let Some((review, fragment)) = self.review(rating) else {
+                continue;
+            };
+            // the second rating of an issue
+            let mut unique = fragment.clone();
+            let mut number = 1;
+            while !fragments.insert(unique.clone()) {
+                number += 1;
+                unique = format!("{fragment}-{number}");
+            }
+            let fact = self.graph.add_node(
+                Node::new(NodeType::Fact)
+                    .with("url", format!("{}#{unique}", cigar.url))
+                    .with("createdAt", stamp.created_at),
+            );
+            // equal reviews stay apart: each belongs to its own `Fact`
+            let review = self.graph.add_node(review);
+            self.graph.add_edge(EdgeType::TextInfo, fact, review);
+            for &node in &reviewed {
+                self.graph.add_edge(EdgeType::Reviews, review, node);
+            }
+        }
+    }
+
+    /// The `Review` of a magazine rating, and the fragment of its `Fact`. A rating without a text is
+    /// none, and one without the name of the magazine is recorded.
+    fn review(&mut self, rating: &MagazineRating) -> Option<(Node, String)> {
+        let text = stated(rating.text.as_deref())?;
+        let Some(magazine) = stated(rating.magazine.as_deref()) else {
+            self.leave_out("magazine_ratings.text", text);
+            return None;
+        };
+        let issue = stated(rating.issue.as_deref());
+        let mut review = Node::new(NodeType::Review)
+            .with("v", text)
+            .with("source", magazine);
+        let points = rating.points.as_deref();
+        if let Some(score) = self.read("magazine_ratings.points", points, decimal) {
+            review = review.with("score", score);
+        }
+        if let Some(issue) = issue {
+            review = review.with("date", issue);
+        }
+        Some((review, fragment(magazine, issue)))
+    }
+
     /// The price of a package, checked at the time of the extraction.
     fn price(&mut self, offer: &Offer, stamp: &Stamp) {
         if offer.availability.as_deref() == Some(DISCONTINUED_PACKAGE) {
             return;
         }
-        let v = offer.price.as_deref().and_then(amount);
+        let price = offer.price.as_deref();
+        let v = price.and_then(decimal).filter(|&price| price > 0.0);
         let currency = stated(offer.currency.as_deref());
         let unit = offer.quantity.as_deref().and_then(count);
         let (Some(v), Some(currency), Some(unit)) = (v, currency, unit) else {

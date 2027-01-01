@@ -34,6 +34,15 @@ pub(super) fn absolute(href: &str) -> String {
     }
 }
 
+/// The absolute url of a page of the site. It identifies the page, hence it has no fragment.
+pub(super) fn page(href: &str) -> Option<String> {
+    let url = absolute(href);
+    let path = url.strip_prefix(SITE)?;
+    let valid = path.starts_with('/')
+        && !path.contains(|c: char| matches!(c, '#' | '\\') || c.is_whitespace());
+    valid.then_some(url)
+}
+
 /// The url of a page of the listing of the cigars, counted from 1. Its query `von` is the number
 /// of articles on the pages before it.
 #[must_use]
@@ -119,6 +128,25 @@ mod tests {
         );
         assert_eq!(target("/zigarren/kuba/signature-2000"), Target::Other);
         assert_eq!(target("/zigarillos/kuba/a-90006257"), Target::Other);
+    }
+
+    #[test]
+    fn a_page_of_the_site_has_an_absolute_url_without_a_fragment() {
+        let url = format!("{SITE}/zigarren/kuba/a-01001_3");
+        for href in ["/zigarren/kuba/a-01001_3", &url] {
+            assert_eq!(page(href), Some(url.clone()), "{href}");
+        }
+        for href in [
+            SITE,
+            "https://www.cigarworld.de.example.com/a",
+            "https://example.com/zigarren",
+            "//example.com/zigarren",
+            "zigarren/kuba",
+            "/zigarren/kuba#a",
+            "/zigarren/ku ba",
+        ] {
+            assert_eq!(page(href), None, "{href}");
+        }
     }
 
     #[test]

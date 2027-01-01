@@ -372,18 +372,50 @@ fn a_cigar_has_every_information_of_its_page() {
             props: some("47466766"),
         })
     );
-    assert_eq!(cigar.magazine_ratings.len(), 4);
-    assert_eq!(
-        cigar.magazine_ratings[0],
-        MagazineRating {
-            magazine: some("CigarClan"),
-            lines: ["Aroma: 3", "Stärke: 2", "Rauchdauer: 40-60"]
-                .map(str::to_owned)
-                .to_vec(),
-            issue: some("Ausgabe: 01/2015"),
+    let rating = |magazine, points: Option<&str>, lines: &[&str], issue| MagazineRating {
+        magazine: some(magazine),
+        points: points.map(str::to_owned),
+        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        issue: some(issue),
+        text: None,
+    };
+    let ratings = cigar.magazine_ratings.iter();
+    let without_text: Vec<_> = ratings
+        .map(|rating| MagazineRating {
+            magazine: rating.magazine.clone(),
+            points: rating.points.clone(),
+            lines: rating.lines.clone(),
+            issue: rating.issue.clone(),
             text: None,
-        }
+        })
+        .collect();
+    assert_eq!(
+        without_text,
+        [
+            rating(
+                "CigarClan",
+                None,
+                &["Aroma: 3", "Stärke: 2", "Rauchdauer: 40-60"],
+                "01/2015"
+            ),
+            rating(
+                "CigarClan",
+                None,
+                &["Stärke: 3/5", "Rauchdauer: ca. 30 Min."],
+                "02/2006"
+            ),
+            rating(
+                "CIGAR",
+                None,
+                &["Stärke: 12 von 20", "Zugverhalten: 4", "Aromadichte: 5"],
+                "01/2009"
+            ),
+            rating("Finest Tabacco", Some("95"), &[], "02/2009"),
+        ]
     );
+    // the window of the first two has no text
+    assert_eq!(cigar.magazine_ratings[0].text, None);
+    assert_eq!(cigar.magazine_ratings[1].text, None);
     let text = cigar.magazine_ratings[2].text.as_deref().unwrap();
     assert!(text.starts_with("Colorado Claro, glänzend,"), "{text}");
     assert!(text.ends_with("Geschmack: Ausgewogene Aromenstruktur mit Bittertönen."));
@@ -412,7 +444,10 @@ fn a_cigar_has_its_format_and_filler_leaf_if_the_page_names_them() {
     assert_eq!(cigar.attributes.wrapper_leaf, None);
     // the badges of the other cigars of the page are not the ones of this one
     assert_eq!(cigar.badges, Vec::<String>::new());
-    assert_eq!(cigar.magazine_ratings[0].magazine, some("Cigar Journal"));
+    let rating = &cigar.magazine_ratings[0];
+    assert_eq!(rating.magazine, some("Cigar Journal"));
+    assert_eq!(rating.points, some("88"));
+    assert_eq!(rating.issue, some("01/2023"));
     assert_eq!(cigar.unread, BTreeSet::new());
 }
 
@@ -443,6 +478,69 @@ fn a_cigar_that_is_not_made_anymore_keeps_its_offers_and_badges() {
     assert!(description.contains("\nDie Drew Estate Acid Blondie ist eine gewagte Zigarre"));
 }
 
+#[test]
+fn a_magazine_rating_keeps_what_it_states() {
+    let page = |rating: &str| {
+        let page = format!(
+            r#"<link rel="canonical" href="{SITE}/zigarren/kuba/a-01001_1">
+            <div class="VariantTitle"><h1>A</h1></div><div class="VariantInfo"></div>
+            <div class="magazinbewertung">{rating}</div>"#
+        );
+        parse_cigar(page.as_bytes()).unwrap().magazine_ratings
+    };
+    let rating = |points: Option<&str>, lines: &[&str], issue: Option<&str>| MagazineRating {
+        magazine: None,
+        points: points.map(str::to_owned),
+        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        issue: issue.map(str::to_owned),
+        text: None,
+    };
+
+    let list = |lines: &str, issue: &str| {
+        page(&format!(
+            r#"<ul class="magazinbewertung__rating">{lines}</ul>
+            <div class="magazinbewertung__ausgabe">{issue}</div>"#
+        ))
+    };
+    assert_eq!(
+        list(
+            "<li>Punkte: </li><li>Punkte: 90</li><li>Punkte: 91</li>",
+            "Herbst 2009"
+        ),
+        [rating(
+            Some("90"),
+            &["Punkte:", "Punkte: 91"],
+            Some("Herbst 2009")
+        )]
+    );
+    assert_eq!(list("", "Ausgabe: "), [rating(None, &[], None)]);
+}
+
+/// The wheels of the single reviews are not the average.
+#[test]
+fn only_the_average_aroma_wheel_is_read() {
+    let page = std::str::from_utf8(NO_2).unwrap();
+    assert_eq!(page.matches("class=\"aromaimg").count(), 7);
+
+    let page = page.replace("id=\"tab-pane-tasting\"", "");
+
+    assert_eq!(parse_cigar(page.as_bytes()).unwrap().aroma, None);
+}
+
+/// The url of the page is the one of its `Fact`.
+#[test]
+fn a_page_that_names_another_site_is_an_error() {
+    let page = String::from_utf8(NO_2.to_vec()).unwrap().replace(
+        "<link rel=\"canonical\" href=\"https://www.cigarworld.de",
+        "<link rel=\"canonical\" href=\"https://example.com",
+    );
+
+    assert!(matches!(
+        parse_cigar(page.as_bytes()),
+        Err(PageError::Missing("canonical link"))
+    ));
+}
+
 /// The user reviews, and with them the names of the members, are not read.
 #[test]
 fn the_user_reviews_are_not_read() {
@@ -452,7 +550,9 @@ fn the_user_reviews_are_not_read() {
     // every element of the reviews gets a text that no record may hold
     let page = format!(
         "{before}class=\"pheintragliste\"{}id=\"tab-pane-magazinrating\"{after}",
-        reviews.replace("</", "MEMBER</")
+        reviews
+            .replace("</", "MEMBER</")
+            .replace("data-content=\"", "data-content=\"MEMBER")
     );
 
     let cigar = parse_cigar(page.as_bytes()).unwrap();

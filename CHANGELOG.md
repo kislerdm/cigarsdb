@@ -32,9 +32,10 @@
 - Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests, stores each batch, logs failed pages and everything left out, and fails if pages were lost or nothing was stored.
 - Added the mapping of every field of cigarfinder.com and humidordb.com to the nodes and attributes of the data model to `sources.yaml`. The orchestrator adds it for every new extractor, and gets the user's feedback on it before the review.
 - Added the extractor `cigarworld` with the parsing of the German cigar listing, brand, series and cigar pages of cigarworld.de, without samplers and user reviews; the pages are not fetched or stored yet.
-- Added the conversion of a brand, series and cigar of cigarworld.de to graphs of the data model to the extractor `cigarworld`: values are stored as stated, unreadable ones are reported, and ratings and the prices of discontinued packages are left out.
-- Added the German names of the countries and the German placeholders, e.g. "Kuba" and "unbekannt / geheim", and "Haiti" and "Iran" to the library `values` of the extractors.
+- Added the conversion of a brand, series and cigar of cigarworld.de to graphs of the data model to the extractor `cigarworld`: values are stored as stated, unreadable ones are reported, and user ratings and the prices of discontinued packages are left out.
+- Added the magazine ratings of cigarworld.de that have a text as `Review` nodes, each with its own `Fact`, and the flavours of the average aroma wheel, weighted by their share in the sum of the scores, to the extractor `cigarworld`.
 - Added the properties `source`, `score` and `date` to the node `Review`, and the optional property `weight` to the edge `experience` between `Fact` and `Flavor`: an edge with a changed `weight` is a new edge, and the previous one is kept as `had_experience` with its `weight`.
+- Added the German names of the countries, "Haiti" and "Iran", and the German placeholders, e.g. "unbekannt / geheim", to the library `values` of the extractors; the placeholders are used for German sources only.
 
 ## 0.5.0 - 2026-11-23
 

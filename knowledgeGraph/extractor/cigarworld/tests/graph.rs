@@ -2,13 +2,15 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeSet;
+
 use std::fmt::Write as _;
 use std::fs;
 
 use adapter_repo_graph::{Client, Graph, GraphRepository, validate};
 use extractor_cigarworld::{
-    Brand, Cigar, Conversion, NoGraph, Offer, Series, Stamp, UnreadValue, brand_graph, cigar_graph,
-    parse_brand, parse_cigar, parse_series, series_graph,
+    Aroma, Brand, Cigar, Conversion, MagazineRating, NoGraph, Offer, Series, Stamp, UnreadValue,
+    brand_graph, cigar_graph, parse_brand, parse_cigar, parse_series, series_graph,
 };
 
 const DAVIDOFF: &[u8] = include_bytes!("fixtures/brand-davidoff.html");
@@ -50,22 +52,22 @@ fn converted(record: &Cigar) -> Conversion {
     valid(cigar_graph(record, &stamp()))
 }
 
-/// Every edge as `<edge type> <end node>`, sorted. All edges start at the `Fact`, the first node,
-/// and every other node is the end of an edge. The text of a `Description` and the time of a
-/// `Price` are left out.
+/// Every edge of the first node, the `Fact` of the page, as `<edge type> <end node>`, sorted. Every
+/// node that is not a `Fact` is the end of an edge. The text of a `Description`, the time of a
+/// `Price` and the weights are left out.
 fn edges(graph: &Graph) -> Vec<String> {
     assert_eq!(graph.nodes[0].r#type, "Fact");
-    for index in 1..graph.nodes.len() {
+    for (index, node) in graph.nodes.iter().enumerate() {
         assert!(
-            graph.edges.iter().any(|edge| edge.to == index),
+            node.r#type == "Fact" || graph.edges.iter().any(|edge| edge.to == index),
             "node {index} is not connected"
         );
     }
     let mut edges: Vec<String> = graph
         .edges
         .iter()
+        .filter(|edge| edge.from == 0)
         .map(|edge| {
-            assert_eq!(edge.from, 0);
             let node = &graph.nodes[edge.to];
             let mut text = format!("{} {}", edge.r#type, node.r#type);
             if node.r#type != "Description" {
@@ -80,6 +82,69 @@ fn edges(graph: &Graph) -> Vec<String> {
         .collect();
     edges.sort();
     edges
+}
+
+/// The flavours of the `Fact` of the page with their weights.
+fn flavours(graph: &Graph) -> Vec<(String, f64)> {
+    let edges = graph.edges.iter();
+    edges
+        .filter(|edge| graph.nodes[edge.to].r#type == "Flavor")
+        .map(|edge| {
+            assert_eq!((edge.from, edge.r#type.as_str()), (0, "experience"));
+            let flavour = graph.nodes[edge.to].properties["v"].to_string();
+            (flavour, edge.weight.unwrap())
+        })
+        .collect()
+}
+
+/// A `Review` with its own `Fact` and the nodes that it reviews.
+#[derive(Debug, PartialEq)]
+struct Reviewed {
+    /// The fragment of the `url` of the `Fact`, which starts with the one of the page.
+    fragment: String,
+    source: String,
+    score: Option<String>,
+    date: Option<String>,
+    of: Vec<String>,
+}
+
+/// The reviews of the graph, without their texts.
+fn reviews(graph: &Graph) -> Vec<Reviewed> {
+    let page = graph.nodes[0].properties["url"].to_string();
+    let nodes = graph.nodes.iter().enumerate().skip(1);
+    let facts = nodes.filter(|(_, node)| node.r#type == "Fact");
+    facts
+        .map(|(fact, node)| {
+            assert_eq!(
+                node.properties["createdAt"].to_string(),
+                CREATED_AT.to_string()
+            );
+            let of_fact: Vec<_> = graph.edges.iter().filter(|e| e.from == fact).collect();
+            assert_eq!(of_fact.len(), 1);
+            assert_eq!(of_fact[0].r#type, "textInfo");
+            let review = &graph.nodes[of_fact[0].to];
+            assert_eq!(review.r#type, "Review");
+            let property = |name: &str| review.properties.get(name).map(ToString::to_string);
+            let of = graph.edges.iter().filter(|e| e.from == of_fact[0].to);
+            Reviewed {
+                fragment: node.properties["url"]
+                    .to_string()
+                    .strip_prefix(&format!("{page}#"))
+                    .unwrap()
+                    .to_owned(),
+                source: property("source").unwrap(),
+                score: property("score"),
+                date: property("date"),
+                of: of
+                    .map(|edge| {
+                        assert_eq!(edge.r#type, "reviews");
+                        let node = &graph.nodes[edge.to];
+                        format!("{} {}", node.r#type, node.properties["v"])
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 fn sorted(edges: &[&str]) -> Vec<String> {
@@ -192,7 +257,7 @@ fn a_cigar_is_its_attributes_prices_and_images() {
 
     let graph = &conversion.graph;
     assert_eq!(
-        property(graph, "Fact", "url"),
+        graph.nodes[0].properties["url"].to_string(),
         format!("{SITE}/zigarren/dominikanische-republik/davidoff-grand-cru-no-2-01180031_4682")
     );
     let images = ["40293", "71111", "39525", "39529", "39533"]
@@ -213,7 +278,9 @@ fn a_cigar_is_its_attributes_prices_and_images() {
         "shape Length mm=142.875",
         "shape RingGauge v=43",
     ];
-    expected.extend(images.iter().chain(&prices).map(String::as_str));
+    let flavours = FLAVOURS.map(|flavour| format!("experience Flavor v={flavour}"));
+    let others = images.iter().chain(&prices).chain(&flavours);
+    expected.extend(others.map(String::as_str));
     assert_eq!(edges(graph), sorted(&expected));
     assert!(
         graph
@@ -223,6 +290,252 @@ fn a_cigar_is_its_attributes_prices_and_images() {
             .all(|node| node.properties["lastCheckedAt"].to_string() == CREATED_AT.to_string())
     );
     assert_eq!(conversion.unread_values, []);
+}
+
+/// The flavours in the order of the digits of the wheel.
+const FLAVOURS: [&str; 12] = [
+    "Holz",
+    "Pfeffer",
+    "Gras",
+    "Frucht",
+    "Creme",
+    "Suess",
+    "Nuss",
+    "Schokolade",
+    "Kaffee",
+    "Toast",
+    "Leder",
+    "Erde",
+];
+
+fn with_wheel(content: &str) -> Conversion {
+    let mut record = cigar(NO_2);
+    record.aroma = Some(Aroma {
+        heading: None,
+        content: Some(content.to_owned()),
+        props: None,
+    });
+    converted(&record)
+}
+
+#[test]
+fn the_weight_of_a_flavour_is_its_share_in_the_sum_of_the_scores() {
+    // the wheel of the page is 634263423344, whose sum is 44
+    let conversion = converted(&cigar(NO_2));
+
+    let scores = [6, 3, 4, 2, 6, 3, 4, 2, 3, 3, 4, 4];
+    let expected: Vec<_> = FLAVOURS
+        .iter()
+        .zip(scores)
+        .map(|(flavour, score)| ((*flavour).to_owned(), f64::from(score) / 44.0))
+        .collect();
+    let got = flavours(&conversion.graph);
+    assert_eq!(got, expected);
+    assert!((got[0].1 - 0.136).abs() < 0.001, "{got:?}");
+    let sum: f64 = got.iter().map(|(_, weight)| weight).sum();
+    assert!((sum - 1.0).abs() < 1e-12, "{sum}");
+}
+
+#[test]
+fn a_score_of_0_is_no_flavour() {
+    let conversion = with_wheel("123200000000");
+
+    let expected = [
+        ("Holz", 0.125),
+        ("Pfeffer", 0.25),
+        ("Gras", 0.375),
+        ("Frucht", 0.25),
+    ]
+    .map(|(flavour, weight)| (flavour.to_owned(), weight));
+    assert_eq!(flavours(&conversion.graph), expected);
+    assert_eq!(conversion.unread_values, []);
+
+    let conversion = with_wheel("000000000000");
+    assert_eq!(flavours(&conversion.graph), []);
+    assert_eq!(conversion.unread_values, []);
+}
+
+/// Without a digit per flavour, it is unknown which digit belongs to which flavour.
+#[test]
+fn a_wheel_without_a_digit_per_flavour_is_reported() {
+    for content in ["1232", "6342634233441", "63426342334x", "63426342334٣"] {
+        let conversion = with_wheel(content);
+
+        assert_eq!(flavours(&conversion.graph), [], "{content}");
+        assert_eq!(
+            conversion.unread_values,
+            [unread("aroma.content", content)],
+            "{content}"
+        );
+    }
+}
+
+fn review(fragment: &str, source: &str, score: Option<&str>, date: Option<&str>) -> Reviewed {
+    Reviewed {
+        fragment: fragment.to_owned(),
+        source: source.to_owned(),
+        score: score.map(str::to_owned),
+        date: date.map(str::to_owned),
+        of: [
+            "CigarName No. 2",
+            "CigarSeries Grand Cru",
+            "CigarBrand Davidoff",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    }
+}
+
+/// The page has four ratings, and two of them have no text.
+#[test]
+fn a_magazine_rating_with_a_text_is_a_review_with_its_own_fact() {
+    let record = cigar(NO_2);
+    assert_eq!(record.magazine_ratings.len(), 4);
+
+    let conversion = converted(&record);
+
+    let graph = &conversion.graph;
+    assert_eq!(
+        reviews(graph),
+        [
+            review(
+                "magazinbewertung-cigar-01-2009",
+                "CIGAR",
+                None,
+                Some("01/2009")
+            ),
+            review(
+                "magazinbewertung-finest-tabacco-02-2009",
+                "Finest Tabacco",
+                Some("95"),
+                Some("02/2009")
+            ),
+        ]
+    );
+    let nodes = graph.nodes.iter().filter(|node| node.r#type == "Review");
+    let texts: Vec<_> = nodes.map(|node| node.properties["v"].to_string()).collect();
+    let expected = record.magazine_ratings.into_iter().filter_map(|r| r.text);
+    assert_eq!(texts, expected.collect::<Vec<_>>());
+    assert!(texts[1].starts_with("Ganz großer Cigarrenadel.\n"));
+    assert_eq!(conversion.unread_values, []);
+}
+
+fn with_ratings(ratings: Vec<MagazineRating>) -> Conversion {
+    let mut record = cigar(NO_2);
+    record.magazine_ratings = ratings;
+    converted(&record)
+}
+
+fn rating(text: Option<&str>) -> MagazineRating {
+    MagazineRating {
+        magazine: Some("Cigar Journal".to_owned()),
+        points: Some("92.5".to_owned()),
+        lines: vec![],
+        issue: Some("Frühjahr 2009".to_owned()),
+        text: text.map(str::to_owned),
+    }
+}
+
+#[test]
+fn a_magazine_rating_without_a_text_gives_no_fact() {
+    for text in [None, Some("N/A"), Some("unbekannt")] {
+        let conversion = with_ratings(vec![rating(text)]);
+
+        assert_eq!(reviews(&conversion.graph), [], "{text:?}");
+        let nodes = conversion.graph.nodes.iter();
+        assert_eq!(nodes.filter(|node| node.r#type == "Fact").count(), 1);
+        assert_eq!(conversion.unread_values, []);
+    }
+}
+
+#[test]
+fn a_magazine_rating_may_lack_its_points_and_issue() {
+    let conversion = with_ratings(vec![MagazineRating {
+        points: None,
+        issue: None,
+        ..rating(Some("Gut."))
+    }]);
+
+    assert_eq!(
+        reviews(&conversion.graph),
+        [review(
+            "magazinbewertung-cigar-journal",
+            "Cigar Journal",
+            None,
+            None
+        )]
+    );
+    assert_eq!(conversion.unread_values, []);
+}
+
+#[test]
+fn a_magazine_rating_that_cannot_be_read_is_reported() {
+    let conversion = with_ratings(vec![
+        MagazineRating {
+            points: Some("95/100".to_owned()),
+            ..rating(Some("Gut."))
+        },
+        MagazineRating {
+            magazine: None,
+            ..rating(Some("Sehr gut."))
+        },
+    ]);
+
+    let fragment = "magazinbewertung-cigar-journal-frühjahr-2009";
+    assert_eq!(
+        reviews(&conversion.graph),
+        [review(
+            fragment,
+            "Cigar Journal",
+            None,
+            Some("Frühjahr 2009")
+        )]
+    );
+    assert_eq!(
+        conversion.unread_values,
+        [
+            unread("magazine_ratings.points", "95/100"),
+            unread("magazine_ratings.text", "Sehr gut."),
+        ]
+    );
+}
+
+/// Even equal ratings of one issue: two `Fact`s with the same url would fail the whole write.
+#[test]
+fn every_magazine_rating_has_another_url() {
+    let same = || rating(Some("Gut."));
+    let conversion = with_ratings(vec![same(), same(), rating(Some("Besser."))]);
+
+    let fragments: Vec<_> = reviews(&conversion.graph)
+        .into_iter()
+        .map(|review| review.fragment)
+        .collect();
+    assert_eq!(
+        fragments,
+        ["", "-2", "-3"]
+            .map(|number| format!("magazinbewertung-cigar-journal-frühjahr-2009{number}"))
+    );
+}
+
+/// A rating that is added before the other ones does not turn them into other `Fact`s.
+#[test]
+fn the_url_of_a_magazine_rating_does_not_depend_on_its_position() {
+    let mut record = cigar(NO_2);
+    let before: BTreeSet<_> = reviews(&converted(&record).graph)
+        .into_iter()
+        .map(|review| (review.fragment, review.source))
+        .collect();
+    record
+        .magazine_ratings
+        .insert(0, rating(Some("Neu, und gut.")));
+
+    let after: BTreeSet<_> = reviews(&converted(&record).graph)
+        .into_iter()
+        .map(|review| (review.fragment, review.source))
+        .collect();
+
+    assert_eq!(after.len(), 3);
+    assert!(after.is_superset(&before), "{after:?}");
 }
 
 #[test]
@@ -284,32 +597,34 @@ fn a_box_pressed_shortfiller_has_its_flags() {
 
 #[test]
 fn a_german_placeholder_gives_no_edge() {
-    let mut record = cigar(NO_2);
-    let attributes = &mut record.attributes;
-    for field in [
-        &mut attributes.wrapper_country,
-        &mut attributes.wrapper_leaf,
-        &mut attributes.wrapper_property,
-        &mut attributes.binder_country,
-        &mut attributes.binder_leaf,
-        &mut attributes.filler_country,
-    ] {
-        *field = Some("unbekannt / geheim".to_owned());
+    for placeholder in ["unbekannt / geheim", "Geheim - Proprietary", "nein", "ohne"] {
+        let mut record = cigar(NO_2);
+        let attributes = &mut record.attributes;
+        for field in [
+            &mut attributes.wrapper_country,
+            &mut attributes.wrapper_leaf,
+            &mut attributes.wrapper_property,
+            &mut attributes.binder_country,
+            &mut attributes.binder_leaf,
+            &mut attributes.filler_country,
+            &mut attributes.factory,
+        ] {
+            *field = Some(placeholder.to_owned());
+        }
+
+        let conversion = converted(&record);
+
+        let edges = edges(&conversion.graph);
+        assert!(
+            !edges.iter().any(|e| e.contains(placeholder)
+                || e.starts_with("wrapper ")
+                || e.starts_with("binder ")
+                || e.starts_with("filler ")
+                || e.contains("CigarManufacturer")),
+            "{edges:?}"
+        );
+        assert_eq!(conversion.unread_values, []);
     }
-    attributes.factory = Some("unbekannt".to_owned());
-
-    let conversion = converted(&record);
-
-    let edges = edges(&conversion.graph);
-    assert!(
-        !edges.iter().any(|e| e.contains("geheim")
-            || e.starts_with("wrapper ")
-            || e.starts_with("binder ")
-            || e.starts_with("filler ")
-            || e.contains("CigarManufacturer")),
-        "{edges:?}"
-    );
-    assert_eq!(conversion.unread_values, []);
 }
 
 #[test]

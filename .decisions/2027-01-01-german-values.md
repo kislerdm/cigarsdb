@@ -1,1 +1,1 @@
-extractor_values knows the German countries and placeholders of cigarworld.de, also "Kanarische Inseln", "ohne" and "nein". By worker.
+extractor_values knows the German countries. The German placeholders, e.g. "ohne" and "nein", are apart: only German sources use them.

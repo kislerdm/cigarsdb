@@ -397,6 +397,7 @@ The component is defined in `../knowledgeGraph/extractor/values`. It is a librar
 It takes texts and plain values, and depends on no app and no adapter. Texts are only recognised, split, or read as a number: a text that cannot be read with certainty gives no value.
 
 - `is_placeholder`: whether a text stands for a missing value, e.g. "N/A", or "Various".
+- `is_german_placeholder`: the same for the German texts, e.g. "unbekannt / geheim", or "ohne". Only the extractors of German sources use it, in addition.
 - `tobacco`: the `v` of the `CigarTobaccoLeafType` and of the `Country` nodes of the description of a tobacco:
   - a placeholder gives neither;
   - a text of nothing but countries, by name or adjective, separated by spaces, punctuation or "and", gives the countries only;

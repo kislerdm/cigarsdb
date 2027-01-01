@@ -1,0 +1,16 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-fable-5-2, then claude-opus-5-6
+- level: 25
+- summary:
+  - reviewed the task `cigarworld` up to 56b3f33a8 (parsers and conversion), and applied the user's feedback on the mapping. No request to cigarworld.de was made, the fixtures are unchanged. No step has to be redone.
+  - model: `Review` has `source`, `score` and `date`; the edge `experience` from `Fact` to `Flavor` has an optional `weight` (`Edge::with_weight`). `weight` is a part of the identity of an edge: a changed one is a new edge, the old one becomes `had_experience`.
+  - cigar graph: a `Fact` and a `Review` per magazine rating with a text, in the same graph as the cigar; 12 flavours of the average wheel, `weight` = digit / sum.
+  - fixed: the German placeholders applied to cigarfinder and humidordb as well. They are `is_german_placeholder` now, used by cigarworld only. None of the 8381 texts in the fixtures of both, with all brands of humidordb, was affected.
+  - fixed: a canonical link to another site, or with a fragment, became the `Fact` url. It fails the page now.
+  - every new rule was broken on purpose once: a test fails for each of them.
+  - run: a cigar graph has several `Fact`s: write it whole, in one `Write`, once per cigar url. Two graphs of one cigar url in a call are united, and rejected if a wheel differs.
+  - run: log `Cigar.unread` and `Conversion.unread_values`, e.g. `aroma.content`, `magazine_ratings.points` and `magazine_ratings.text` (a rating without a magazine); cut the values short, a text is whole.
+  - run: one new user rating can change the wheel, and with it up to 12 edges of a cigar, which stay as `had_experience`. Watch the size of the database over the runs.
+  - limit: a magazine rating that disappears, or loses its text, keeps its `Fact` and active edges, as `Write` only compares nodes of the input.
+  - remaining: args `ccSeriesLimit`/`ccCigarLimit` (README `cli`), the run and its README and CHANGELOG entries.

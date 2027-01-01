@@ -159,12 +159,13 @@ pub struct Score {
     pub count: Option<String>,
 }
 
-/// The chart of the flavours. The page draws it with a script, and does not name the values.
+/// The average of the charts of the flavours that the users rated. The page draws it with a script,
+/// and does not name the values. The charts of the single reviews are not read.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Aroma {
     /// Title of the chart, which names the number of ratings.
     pub heading: Option<String>,
-    /// The attribute `data-content` of the chart.
+    /// The attribute `data-content` of the chart: a digit per flavour.
     pub content: Option<String>,
     /// The attribute `data-props` of the chart.
     pub props: Option<String>,
@@ -175,9 +176,11 @@ pub struct Aroma {
 pub struct MagazineRating {
     /// Name of the magazine.
     pub magazine: Option<String>,
-    /// The single ratings, e.g. "Punkte: 95".
+    /// The points, e.g. "95" of "Punkte: 95".
+    pub points: Option<String>,
+    /// The other ratings, e.g. "Stärke: 3/5".
     pub lines: Vec<String>,
-    /// The issue, e.g. "Ausgabe: 01/2015".
+    /// The issue, e.g. "01/2015" of "Ausgabe: 01/2015".
     pub issue: Option<String>,
     /// The review of the magazine.
     pub text: Option<String>,
@@ -363,13 +366,23 @@ fn magazine_ratings(root: ElementRef<'_>) -> Result<Vec<MagazineRating>, PageErr
             let id = target.strip_prefix('#')?;
             modals.iter().find(|modal| modal.value().id() == Some(id))
         });
+        let mut points = None;
+        let mut lines = Vec::new();
+        for line in all(rating, ".magazinbewertung__rating li")? {
+            let Some(line) = text(line) else {
+                continue;
+            };
+            match line.strip_prefix("Punkte:").and_then(non_blank) {
+                Some(value) if points.is_none() => points = Some(value),
+                _ => lines.push(line),
+            }
+        }
         ratings.push(MagazineRating {
             magazine: first_attribute(rating, ".magazinbewertung__logo img", "alt")?,
-            lines: all(rating, ".magazinbewertung__rating li")?
-                .into_iter()
-                .filter_map(text)
-                .collect(),
-            issue: first_text(rating, ".magazinbewertung__ausgabe")?,
+            points,
+            lines,
+            issue: first_text(rating, ".magazinbewertung__ausgabe")?
+                .and_then(|issue| non_blank(issue.strip_prefix("Ausgabe:").unwrap_or(&issue))),
             text: match modal {
                 Some(modal) => first(*modal, ".description")?.and_then(paragraphs),
                 None => None,

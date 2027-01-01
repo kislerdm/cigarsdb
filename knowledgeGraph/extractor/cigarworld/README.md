@@ -19,3 +19,34 @@ The information of a brand comes from its brand page, e.g. `https://www.cigarwor
 
 - Samplers are skipped, and user reviews are not stored.
 - The listing also links single cigars under `a.search-result-item-inner`, e.g. its bestsellers. Step 2 takes the series links only.
+
+## Mapping
+
+The fields of every page are mapped in `sources.yaml`. The decisions behind it:
+
+- The cigar name is the one within the series, e.g. "No. 2", and the series name is without the brand, e.g. "Grand Cru".
+- The introduction (teaser) of a brand is dropped when the brand has a longer description.
+- The mark "Auslaufartikel" defines `Discontinued`.
+- `CigarShortfiller` is set only if the production type says "(Shortfiller)".
+- The ratings of the users are not stored, except for the average of their aroma wheels, see below.
+- Prices of packages that are out of stock are current prices. Discontinued packages give no `Price`.
+- Countries stay as the German pages name them, e.g. "Kuba".
+
+### Magazine ratings
+
+Each magazine rating with a text is a `Review` node: the text is `v`, the magazine name `source`, "Punkte: 95" `score`, and "Ausgabe: 02/2009" `date`.
+
+- A rating without a text is not stored. The points and the issue can be missing.
+- Each rating has its own `Fact`. Its `url` is the one of the cigar page with the magazine and the issue as the fragment, e.g. `#magazinbewertung-finest-tabacco-02-2009`, so that it stays the same when the page adds another rating. A second rating of the same issue ends with `-2`.
+- The `Review` is connected with `reviews` to the name, the series and the brand of the cigar.
+
+### Aromas
+
+The aromas come from the first aroma wheel of a cigar page, the average: the attribute `data-content` of the tag `canvas.aromaimg`. The other wheels of the page belong to user reviews and are not read. Each digit is the score of one flavour, in this order:
+
+`Holz`, `Pfeffer`, `Gras`, `Frucht`, `Creme`, `Suess`, `Nuss`, `Schokolade`, `Kaffee`, `Toast`, `Leder`, `Erde`
+
+Each flavour is a `Flavor` node, connected to the `Fact` with the edge `experience`. The property `weight` of the edge is the share of the score in the sum of all scores of the wheel, e.g. "634263423344" has the sum 44, so that `Holz` gets 6/44.
+
+- A score of 0 gives no flavour. A wheel without exactly 12 digits is not stored, and reported.
+- One changed score changes the sum, and with it the weights of all flavours: their previous edges are kept as `had_experience`.

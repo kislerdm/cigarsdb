@@ -9,9 +9,85 @@ html:
     - class: product-image
 -
   url: https://www.cigarworld.de/
-  search: https://www.cigarworld.de/zigarren
+  # the listing of the series: offset = (page - 1) * 30, page from 1 to maxPage, which is the last
+  # option of select#pagination_select
+  search: https://www.cigarworld.de/zigarren?von={{offset}}
   detailFilters:
     - class: VariantInfo
+  # mapping as in the restful api section below. A record per page kind, each with its own Fact.
+  mapping:
+    listing: null # only gives the links to the series pages
+    brand: # brand page
+      url: Fact.url
+      name: CigarBrand.v
+      description: Description.v # edge textInfo
+      teaser: Description.v # only without a description
+      logo: Image.url
+      title: null
+      articles: null
+      pages: null
+      series: null # links
+      cigars: null # links
+      left_out: null # links that are not followed
+    series: # series page
+      url: Fact.url
+      short_name: CigarSeries.v # from the breadcrumb, e.g. "Grand Cru"
+      name: CigarSeries.v # only without short_name, e.g. "Davidoff Grand Cru"
+      brand.name: CigarBrand.v
+      brand.url: null # link
+      country: Country.v # edge manufacturing
+      description: Description.v # edge textInfo
+      image: Image.url
+      articles: null
+      ratings: null
+      listed_since: null
+      cigars: null # links
+      left_out: null # links that are not followed
+    cigar: # cigar page
+      url: Fact.url
+      variant: CigarName.v # e.g. "No. 2"
+      name: CigarName.v # only without variant, e.g. "Davidoff Grand Cru No. 2"
+      series.name: CigarSeries.v
+      series.url: null # link
+      attributes.brand: CigarBrand.v
+      brand.name: CigarBrand.v # only without attributes.brand
+      brand.url: null # link
+      country: Country.v # edge manufacturing
+      description: Description.v # edge textInfo
+      images: Image.url
+      badges: Discontinued # only "Auslaufartikel", which defines it. "Restbestand" is not stored
+      attributes.factory: CigarManufacturer.v
+      attributes.flavoured: Flavored # only if "Ja"
+      attributes.manufacture_name: CigarShortfiller # only if it names a shortfiller
+      attributes.manufacture: null # abbreviation, e.g. "TAM"
+      attributes.length: Length.mm # from inches
+      attributes.ring_gauge: RingGauge.v # the diameter after it is not stored
+      attributes.format: Vitola.v
+      attributes.box_pressed: CigarBoxpressed # only if "Ja"
+      attributes.wrapper_country: [CigarTobaccoLeafType.v, Country.v] # edge wrapper
+      attributes.wrapper_leaf: [CigarTobaccoLeafType.v, Country.v] # edge wrapper
+      attributes.wrapper_property: CigarTobaccoProperty.v # edge wrapper
+      attributes.binder_country: [CigarTobaccoLeafType.v, Country.v] # edge binder
+      attributes.binder_leaf: [CigarTobaccoLeafType.v, Country.v] # edge binder
+      attributes.filler_country: [CigarTobaccoLeafType.v, Country.v] # edge filler
+      attributes.filler_leaf: [CigarTobaccoLeafType.v, Country.v] # edge filler
+      attributes.sku: null
+      attributes.listed_since: null
+      offers.price: Price.v # Price.shopName is "Cigarworld", Price.lastCheckedAt the extraction time
+      offers.currency: Price.originalCurrency
+      offers.quantity: Price.unit
+      offers.availability: null # a "Discontinued" package gives no Price
+      offers.gtin: null
+      rating: null
+      scores: null # user averages, e.g. "Stärke" 4 of 8
+      aroma: Flavor.v # edge experience, property weight = score / sum of all scores. The first wheel only, the average
+      magazine_ratings.text: Review.v # each rating has its own Fact. A rating without text is not stored
+      magazine_ratings.magazine: Review.source
+      magazine_ratings.points: Review.score # "Punkte: 95"
+      magazine_ratings.issue: Review.date # "Ausgabe: 02/2009"
+      magazine_ratings.lines: null # other lines, e.g. "Aroma: 3"
+      importer: null
+      unread: null # unknown attribute labels
 -
   url: https://www.cigars.com/
   search: https://www.cigars.com/cigars-1/

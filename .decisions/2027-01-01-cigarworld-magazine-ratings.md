@@ -1,1 +1,1 @@
-cigarworld: magazine ratings are parsed, they are not user reviews; the mapping decides if they are stored. By worker.
+cigarworld: magazine ratings are parsed and stored as `Review`, they are not user reviews. By user.

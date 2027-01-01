@@ -40,10 +40,10 @@ impl Document {
         self.0.root_element()
     }
 
-    /// The url that the page gives itself.
+    /// The url that the page gives itself, which has to be one of the site.
     pub(super) fn canonical(&self) -> Result<String, PageError> {
         first(self.root(), "link[rel=canonical]")?
-            .and_then(|link| attribute(link, "href"))
+            .and_then(|link| url::page(&attribute(link, "href")?))
             .ok_or(PageError::Missing("canonical link"))
     }
 
