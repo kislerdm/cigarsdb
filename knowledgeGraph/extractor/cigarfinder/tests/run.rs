@@ -19,7 +19,7 @@ use extractor_cigarfinder::{RunError, run};
 use serde_json::{Value as Json, json};
 
 const PAGE: &[u8] = include_bytes!("fixtures/products.json");
-const PER_PAGE: usize = 15;
+const PER_PAGE: usize = 50;
 const START: u64 = 1_798_700_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +65,7 @@ impl Transport for StubTransport {
         assert_eq!(
             request.url,
             format!(
-                "https://cigarfinder.com/api/v1/products?per_page=15&page={page}&category_id={category}"
+                "https://cigarfinder.com/api/v1/products?per_page=50&page={page}&category_id={category}"
             )
         );
         self.world.record(Event::Fetch(category, page));
@@ -357,7 +357,7 @@ fn all_ids(first: usize, third: usize) -> Vec<u64> {
 async fn pages_both_categories() {
     let harness = Harness::new();
 
-    harness.run(3, catalogue(100, 20)).await.unwrap();
+    harness.run(3, catalogue(320, 60)).await.unwrap();
 
     assert_eq!(
         harness.fetches(),
@@ -373,8 +373,8 @@ async fn pages_both_categories() {
             (3, 2)
         ]
     );
-    assert_eq!(harness.writes(), [15, 45, 40, 15, 5]);
-    assert_eq!(harness.stored(), all_ids(100, 20));
+    assert_eq!(harness.writes(), [50, 150, 120, 50, 10]);
+    assert_eq!(harness.stored(), all_ids(320, 60));
     assert_eq!(harness.logged("page failed"), [] as [Json; 0]);
 }
 
@@ -382,7 +382,7 @@ async fn pages_both_categories() {
 async fn runs_no_more_than_cc_limit_requests_at_a_time() {
     let harness = Harness::new();
 
-    harness.run(4, catalogue(200, 1)).await.unwrap();
+    harness.run(4, catalogue(250, 1)).await.unwrap();
 
     assert_eq!(harness.world.requests.lock().unwrap().1, 4);
 }
@@ -391,19 +391,19 @@ async fn runs_no_more_than_cc_limit_requests_at_a_time() {
 async fn starts_a_batch_without_a_pause_once_the_previous_one_is_stored() {
     let harness = Harness::new();
 
-    harness.run(2, catalogue(70, 1)).await.unwrap();
+    harness.run(2, catalogue(220, 1)).await.unwrap();
 
     assert_eq!(
         harness.events(),
         [
             Event::Fetch(1, 1),
-            Event::Write(15),
+            Event::Write(50),
             Event::Fetch(1, 2),
             Event::Fetch(1, 3),
-            Event::Write(30),
+            Event::Write(100),
             Event::Fetch(1, 4),
             Event::Fetch(1, 5),
-            Event::Write(25),
+            Event::Write(70),
             Event::Fetch(3, 1),
             Event::Write(1),
         ]
@@ -428,25 +428,25 @@ async fn stamps_the_facts_with_the_time_of_the_run() {
 #[tokio::test]
 async fn stores_a_record_once() {
     let harness = Harness::new();
-    let server = catalogue_but(45, 1, |category, page| {
+    let server = catalogue_but(120, 1, |category, page| {
         // the page 3 starts with a record of the page 2 of the same batch, and one of page 1
         ((category, page) == (1, 3)).then(|| {
-            let mut moved = record(1015, 1);
+            let mut moved = record(1050, 1);
             moved["refreshed_at"] = json!("2026-12-30T00:00:00Z");
             let mut records = vec![moved, record(1000, 1)];
-            records.extend((1030..1043).map(|id| record(id, 1)));
-            body(&records, 45)
+            records.extend((1100..1118).map(|id| record(id, 1)));
+            body(&records, 120)
         })
     });
 
     harness.run(2, server).await.unwrap();
 
-    assert_eq!(harness.stored(), all_ids(43, 1));
+    assert_eq!(harness.stored(), all_ids(118, 1));
     assert_eq!(harness.line("extraction finished")["duplicates"], 2);
     assert_eq!(
         harness.line("extraction finished")["categories"],
         json!({
-            "1": {"count": 45, "distinct": 43, "difference": 2},
+            "1": {"count": 120, "distinct": 118, "difference": 2},
             "3": {"count": 1, "distinct": 1, "difference": 0},
         })
     );
@@ -466,22 +466,22 @@ async fn goes_on_after_a_failed_page_and_fails_at_the_end() {
     ] {
         let harness = Harness::new();
         let failed = (status, body);
-        let server = catalogue_but(60, 1, move |category, page| {
+        let server = catalogue_but(170, 1, move |category, page| {
             ((category, page) == (1, 2)).then(|| failed.clone())
         });
 
         let error = harness.run(3, server).await.unwrap_err();
 
         assert!(matches!(error, RunError::LostPages { pages: 1 }), "{error}");
-        let stored: Vec<u64> = all_ids(60, 1)
+        let stored: Vec<u64> = all_ids(170, 1)
             .into_iter()
-            .filter(|id| !(1015..1030).contains(id))
+            .filter(|id| !(1050..1100).contains(id))
             .collect();
         assert_eq!(harness.stored(), stored);
         let line = harness.line("page failed");
         assert_eq!(
             line["url"],
-            "https://cigarfinder.com/api/v1/products?per_page=15&page=2&category_id=1"
+            "https://cigarfinder.com/api/v1/products?per_page=50&page=2&category_id=1"
         );
         assert!(line["error"].as_str().unwrap().contains(reason), "{line}");
         assert!(line["error"].as_str().unwrap().len() < 400, "{line}");
@@ -494,7 +494,7 @@ async fn goes_on_after_a_failed_page_and_fails_at_the_end() {
 #[tokio::test]
 async fn stops_after_a_failed_batch() {
     let harness = Harness::new();
-    let server = catalogue_but(100, 20, |_, page| {
+    let server = catalogue_but(250, 20, |_, page| {
         (page == 4 || page == 5).then(|| (500, String::new()))
     });
 
@@ -511,26 +511,26 @@ async fn stops_after_a_failed_batch() {
         ),
         "{error}"
     );
-    assert_eq!(harness.stored(), ids(1, 45));
+    assert_eq!(harness.stored(), ids(1, 150));
     assert_eq!(harness.fetches().len(), 5);
     assert_eq!(harness.logged("page failed").len(), 2);
     let line = harness.line("extraction failed");
     assert_eq!(line["error"], error.to_string());
-    assert_eq!(line["stored"], 45);
+    assert_eq!(line["stored"], 150);
 }
 
 /// The last page of the category 1 is a batch of its own.
 #[tokio::test]
 async fn goes_on_after_a_failed_batch_of_one_page() {
     let harness = Harness::new();
-    let server = catalogue_but(50, 20, |category, page| {
+    let server = catalogue_but(170, 60, |category, page| {
         ((category, page) == (1, 4)).then(|| (500, String::new()))
     });
 
     let error = harness.run(2, server).await.unwrap_err();
 
     assert!(matches!(error, RunError::LostPages { pages: 1 }), "{error}");
-    assert_eq!(harness.stored(), [ids(1, 45), ids(3, 20)].concat());
+    assert_eq!(harness.stored(), [ids(1, 150), ids(3, 60)].concat());
     assert_eq!(harness.logged("page failed").len(), 1);
     assert_eq!(harness.logged("batch stored").len(), 4);
     // it does not pause after the failed one either
@@ -541,7 +541,7 @@ async fn goes_on_after_a_failed_batch_of_one_page() {
 #[tokio::test]
 async fn goes_on_after_single_pages_failed_but_not_after_two_in_a_row() {
     let harness = Harness::new();
-    let server = catalogue_but(150, 1, |_, page| {
+    let server = catalogue_but(500, 1, |_, page| {
         [3, 5, 8, 9].contains(&page).then(|| (500, String::new()))
     });
 
@@ -596,7 +596,7 @@ async fn stops_if_the_paging_is_ignored() {
     for (cc_limit, served, first, last) in [(2, 1, 2, 3), (1, 1, 2, 2), (2, 5, 6, 7)] {
         let harness = Harness::new();
         let server: Server = Box::new(move |category, page| {
-            let (_, listed) = page_of(category, page.min(served), 200);
+            let (_, listed) = page_of(category, page.min(served), 350);
             (200, listed)
         });
 
@@ -625,16 +625,16 @@ async fn stops_if_the_paging_is_ignored() {
 #[tokio::test]
 async fn goes_on_if_the_last_page_has_only_known_records() {
     let harness = Harness::new();
-    let server = catalogue_but(47, 20, |category, page| {
+    let server = catalogue_but(170, 20, |category, page| {
         ((category, page) == (1, 4)).then(|| {
-            let moved: Vec<Json> = [1043, 1044].map(|id| record(id, 1)).into();
-            body(&moved, 47)
+            let moved: Vec<Json> = [1148, 1149].map(|id| record(id, 1)).into();
+            body(&moved, 170)
         })
     });
 
     harness.run(2, server).await.unwrap();
 
-    assert_eq!(harness.stored(), all_ids(45, 20));
+    assert_eq!(harness.stored(), all_ids(150, 20));
     assert_eq!(harness.line("extraction finished")["duplicates"], 2);
 }
 
@@ -664,21 +664,21 @@ async fn stops_after_a_write_error() {
     };
     let harness = Harness::failing_database(Some((1, full_disk)));
 
-    let error = harness.run(2, catalogue(100, 20)).await.unwrap_err();
+    let error = harness.run(2, catalogue(150, 20)).await.unwrap_err();
 
     assert!(matches!(error, RunError::Write(_)), "{error}");
     assert_eq!(harness.fetches(), [(1, 1), (1, 2), (1, 3)]);
-    assert_eq!(harness.writes(), [15, 30]);
+    assert_eq!(harness.writes(), [50, 100]);
     let line = harness.line("extraction failed");
     assert!(line["error"].as_str().unwrap().contains("the disk is full"));
-    assert_eq!(line["stored"], 15);
+    assert_eq!(line["stored"], 50);
 }
 
 #[tokio::test]
 async fn stops_and_reports_a_panic_of_the_database() {
     let harness = Harness::failing_database(Some((1, || panic!("a broken index"))));
 
-    let error = harness.run(2, catalogue(100, 20)).await.unwrap_err();
+    let error = harness.run(2, catalogue(150, 20)).await.unwrap_err();
 
     assert!(matches!(error, RunError::WriteTask(_)), "{error}");
     assert_eq!(harness.fetches().len(), 3);
@@ -688,11 +688,11 @@ async fn stops_and_reports_a_panic_of_the_database() {
 
 #[tokio::test]
 async fn follows_a_count_that_changes() {
-    for (grown, pages) in [(75, 5), (30, 2)] {
+    for (grown, pages) in [(250, 5), (90, 2)] {
         let harness = Harness::new();
-        // the count of the first page is 45
+        // the count of the first page is 120
         let server: Server = Box::new(move |category, page| match (category, page) {
-            (1, 1) => page_of(1, 1, 45),
+            (1, 1) => page_of(1, 1, 120),
             (1, _) => page_of(1, page, grown),
             _ => page_of(category, page, 1),
         });
@@ -712,9 +712,9 @@ async fn follows_a_count_that_changes() {
 /// A page without records inside the listing is lost like a failed one, whatever `count` it tells.
 #[tokio::test]
 async fn goes_on_after_an_empty_page_and_fails_at_the_end() {
-    for count in [0, 100] {
+    for count in [0, 320] {
         let harness = Harness::new();
-        let server = catalogue_but(100, 1, move |category, page| {
+        let server = catalogue_but(320, 1, move |category, page| {
             ((category, page) == (1, 3)).then(|| body(&[], count))
         });
 
@@ -722,7 +722,7 @@ async fn goes_on_after_an_empty_page_and_fails_at_the_end() {
 
         assert!(matches!(error, RunError::LostPages { pages: 1 }), "{error}");
         assert_eq!(harness.fetches().len(), 8);
-        assert_eq!(harness.stored().len(), 86);
+        assert_eq!(harness.stored().len(), 271);
         let line = harness.line("page failed");
         assert!(line["url"].as_str().unwrap().contains("&page=3&"), "{line}");
         assert!(
@@ -749,18 +749,18 @@ async fn fails_at_the_end_if_a_listing_ends_too_early() {
 
             let error = harness.run(cc_limit, server).await.unwrap_err();
 
-            // 67 pages, and 2 of them have records
+            // 20 pages, and 2 of them have records
             assert!(
-                matches!(error, RunError::LostPages { pages: 65 }),
+                matches!(error, RunError::LostPages { pages: 18 }),
                 "{error}"
             );
             let fetches = harness.fetches();
             assert_eq!(fetches[fetches.len() - 2..], [(1, last), (3, 1)]);
-            assert_eq!(harness.stored(), all_ids(30, 1));
+            assert_eq!(harness.stored(), all_ids(100, 1));
             assert!(harness.logged("page failed").len() >= failed);
             assert_eq!(
                 harness.line("listing ended early"),
-                json!({"category": 1, "lastPage": last, "pages": 67})
+                json!({"category": 1, "lastPage": last, "pages": 20})
             );
         }
     }
@@ -782,14 +782,14 @@ async fn ends_a_category_at_an_empty_page_behind_its_count() {
     for cc_limit in [1, 2, 3] {
         let harness = Harness::new();
         let server: Server = Box::new(|category, page| match (category, page) {
-            (1, 1 | 2) => page_of(1, page, 50),
-            (1, _) => page_of(1, page, 30),
+            (1, 1 | 2) => page_of(1, page, 150),
+            (1, _) => page_of(1, page, 100),
             _ => page_of(category, page, 1),
         });
 
         harness.run(cc_limit, server).await.unwrap();
 
-        assert_eq!(harness.stored(), all_ids(30, 1), "{cc_limit}");
+        assert_eq!(harness.stored(), all_ids(100, 1), "{cc_limit}");
         assert_eq!(harness.logged("page failed"), [] as [Json; 0]);
     }
 }
@@ -821,7 +821,7 @@ async fn reports_the_records_that_are_not_stored() {
     harness.run(20, server).await.unwrap();
 
     assert_eq!(harness.writes(), [1]);
-    let url = "https://cigarfinder.com/api/v1/products?per_page=15&page=1&category_id=1";
+    let url = "https://cigarfinder.com/api/v1/products?per_page=50&page=1&category_id=1";
     let malformed = harness.line("malformed record");
     assert_eq!(malformed["url"], url);
     let error = malformed["error"].as_str().unwrap();
@@ -861,8 +861,8 @@ async fn reports_the_unread_data_once_with_their_counts() {
         })
     };
     let server: Server = Box::new(move |category, page| match (category, page) {
-        (1, 1) => body(&[cigar(1, "Single"), cigar(2, "Single")], 16),
-        (1, 2) => body(&[cigar(3, "Sampler"), cigar(1, "Single")], 16),
+        (1, 1) => body(&[cigar(1, "Single"), cigar(2, "Single")], 51),
+        (1, 2) => body(&[cigar(3, "Sampler"), cigar(1, "Single")], 51),
         _ => body(&[json!({"id": 4, "category_id": 3, "name": "No. 3"})], 1),
     });
 
@@ -945,22 +945,22 @@ async fn fails_if_nothing_can_be_stored() {
 async fn logs_the_start_the_batches_and_the_end() {
     let harness = Harness::new();
 
-    harness.run(2, catalogue(20, 1)).await.unwrap();
+    harness.run(2, catalogue(70, 1)).await.unwrap();
 
     assert_eq!(harness.line("extraction started"), json!({"ccLimit": 2}));
     assert_eq!(
         harness.logged("batch stored"),
         [
-            json!({"page": 1, "records": 15, "stored": 15}),
-            json!({"page": 2, "records": 5, "stored": 5}),
+            json!({"page": 1, "records": 50, "stored": 50}),
+            json!({"page": 2, "records": 20, "stored": 20}),
             json!({"page": 1, "records": 1, "stored": 1}),
         ]
     );
     let end = harness.line("extraction finished");
     assert_eq!(end["pages"], 3);
     assert_eq!(end["failedPages"], 0);
-    assert_eq!(end["records"], 21);
-    assert_eq!(end["stored"], 21);
+    assert_eq!(end["records"], 71);
+    assert_eq!(end["stored"], 71);
 }
 
 /// The graphs without the values that every run sets anew.

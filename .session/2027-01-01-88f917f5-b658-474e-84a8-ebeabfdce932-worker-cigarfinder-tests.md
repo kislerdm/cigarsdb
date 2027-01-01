@@ -1,0 +1,5 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-haiku-5-5 (Haiku 5.5)
+- level: unknown
+- summary: Task: the 26 tests of extractor_cigarfinder in tests/run.rs failed after PER_PAGE became 50 in src/run.rs (a6eda77f8). Done: PER_PAGE and the per_page=50 URLs in the tests; the batch shapes, page counts and record counts of the scenarios were rescaled so each keeps its page structure; fixtures untouched; no README or CHANGELOG text states the page size, so none changed. All checks pass (fmt, clippy -D warnings, workspace tests). Remaining: none for this task. Pitfall: when a page size changes, the expected write counts and batch logs depend on the first page being fetched alone, so rescale them together.
