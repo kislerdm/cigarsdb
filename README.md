@@ -310,6 +310,7 @@ Requirements:
   - `type`: edge type, required, type:string, enum: the edges defined in the [Data Model](#the-knowledge-graph), e.g., `manufacturing`.
   - `from`: zero-based index of the start node in the `nodes` array of the same `Graph` object, required, type:int.
   - `to`: zero-based index of the end node in the `nodes` array of the same `Graph`, required, type:int.
+  - `weight`: edge property defined in the [Data Model](#the-knowledge-graph) for some edges, optional, type:float64.
 - Defines the type `Filter`: TODO.
 - The `Client` is synchronous and can be shared between threads: the concurrent calls are executed one after another. Async callers run it on a blocking thread.
 - The callers never see the query text.
@@ -320,13 +321,16 @@ Requirements:
   - the value of every property corresponds to the type defined for that property, e.g., `mm` of `Length` is float64.
   - `from` and `to` of every edge are within the range of the `nodes` array.
   - the combination of the start node's type, the edge's type and the end node's type is defined in the data model, e.g., `Fact-[:shape]->Vitola`.
+  - `weight` is set only for the edges that have this property in the data model, and is finite.
+  - the edges of the same type between the same nodes, in one graph or across all graphs of the array, have the same `weight`. A `weight` that only one of them has is a difference as well. The error identifies both edges. The exact duplicates are valid, and become one edge.
   - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`. The exact duplicates of a `Fact` count as one.
   - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type`, i.e. the label, and `idf` as two separate criteria, or by `type` alone if it has no key values, e.g., `Flavored`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The `idf` does not contain the `type`, so that a label can be renamed without updating any stored `idf`. The input is rejected if the caller provides `idf`.
 - `Write` takes the input as the full current state of its nodes. The logic is the same for every node type:
   - the stored active edges that start at a node of the input, and are missing in the input, are deleted: their type `<type>` is changed to `had_<type>`.
   - the deleted edges that are in the input again are restored: the prefix `had_` is removed.
-  - `identifier` and all other properties of the edge are preserved in both cases. The edges are compared by the type, the start node and the end node, and the nodes by `type` and `idf`, or by `type` alone if it has no `idf`.
+  - `identifier` and all other properties of the edge are preserved in both cases. The edges are compared by the type, the start node, the end node and the `weight`, and the nodes by `type` and `idf`, or by `type` alone if it has no `idf`.
+  - hence an edge with another `weight`, or without one, is another edge: the stored one is deleted and keeps its `weight`, and the one of the input is created, or restored if it was stored before.
   - the edges of the same node in several graphs of the array are united before the comparison.
   - the edges that end at a node of the input, and start at a node that is not in the input, are left intact, as well as the nodes that are not in the input, and their edges. The nodes are never deleted.
 - The caller has to provide all edges of a node in a single `Write` call: a second call with other edges of the same node deletes the ones of the first call, also within the same run.
@@ -340,7 +344,7 @@ Tests:
 - Verify that the database is created if `path` does not exist, and that the existing data are preserved if it does.
 - Verify `Write` success given the valid input, use the in-memory database:
   - every node type with its properties defined in the data model.
-  - `Image` and `Video` with and without the optional property `info`.
+  - `Image` and `Video` with and without the optional property `info`, and `Review` with and without `score` and `date`.
   - every combination of the start node, edge and end node defined in the data model.
 - Verify `Write` failure if `nodes`, or `edges` of a `Graph` is missing or empty.
 - Verify `Write` failure if the `type` of a node, or an edge does not correspond to the enum.
@@ -348,6 +352,7 @@ Tests:
 - Verify `Write` failure if the input contains a system node, a system edge, or an edge prefixed with `had_`.
 - Verify `Write` failure if a required property of a node is missing, a property is not defined in the data model, or its value is of the wrong type.
 - Verify `Write` failure if the combination of the start node, edge and end node is not defined in the data model, e.g., `Vitola-[:shape]->Fact`.
+- Verify `Write` failure if an edge that has no `weight` in the data model is given one, a `weight` is not finite, or two edges of the same type between the same nodes have different ones, in one graph and across the graphs of the array.
 - Verify `Write` failure if `idf` is provided by the caller.
 - Verify `Write` failure if a `Description`, `Review`, or `Price` is not connected to exactly one `Fact` in the same `Graph`.
 - Verify `Write` failure if the nodes with the same `type` and `idf` have different properties, or a property is missing in one of them, given every node type, in one graph and across the graphs of the array, and that nothing is stored, use the in-memory database.
@@ -363,6 +368,7 @@ Tests:
 - Verify that only the current price is connected with `price`, and the previous ones with `had_price`, use the in-memory database.
 - Verify that an attribute that changes, and returns to the first value over three runs has a single active edge after every run, that the edges keep their `identifier`, and that every run records its deleted edges with `edgeDeleted`, use the in-memory database.
 - Verify that every edge defined in the data model is deleted if it is missing in the input, and restored if it returns, with all its properties, use the in-memory database.
+- Verify that the edge with a changed `weight` is replaced: the previous one is deleted and keeps its `weight` and `identifier`, and is restored if the `weight` returns, over several runs, also from and to an edge without a `weight`, use the in-memory database.
 - Verify that one of several values, and the last edge of a node are deleted, use the in-memory database.
 - Verify that the edges of other nodes to a node of the input, and the edges of the nodes that are not in the input are left intact, use the in-memory database.
 - Verify that the edges of a node in several graphs of the array are united, use the in-memory database.
@@ -505,9 +511,15 @@ Nodes:
   # free text description of a cigar, or brand
   Description:
     v: string
-  # free text review
+  # free text review, e.g., of a magazine
   Review:
     v: string
+    # who published the review, e.g., the name of the magazine
+    source: string
+    # points that the source gives, as stated, e.g., 95
+    score: float64, optional
+    # when the source published the review, as stated, e.g., the issue 02/2009
+    date: string, optional
   # beverage name, e.g, Coke Zero
   BeverageName:
     v: string
@@ -577,7 +589,9 @@ Edges:
   - Fact-[:shape]->RingGauge
   - Fact-[:shape]->Vitola
   - Fact-[:shape]->CigarBoxpressed
-  - Fact-[:experience]->Flavor
+  - Fact-[:experience]->Flavor:
+      # share of the flavour in the whole flavour profile, e.g., 0.25 for the score 2 if all scores sum up to 8
+      weight: float64, optional
   - Fact-[:experience]->CigarStrength
   - Fact-[:experience]->CigarBody
   - Fact-[:experience]->Place
@@ -614,11 +628,12 @@ Edges:
     - the changed properties are updated, and the missing ones are removed.
     - all previous properties are preserved in the system edge `nodeUpdated`, one edge per update. Nothing is recorded if the properties are equal.
   - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The `Fact` is connected to the current price with `price`, and to the previous ones with `had_price`: a query of the price history reads both. The latest `lastCheckedAt` marks the current price, unless the `Fact` has no edge `price`: then it has no current price.
-  - `url` of a `Fact` is unique per item: if a page describes several cigars, the extractor adds a `#fragment` to the `url`.
+  - `url` of a `Fact` is unique per item: if a page describes several cigars, or has several reviews, the extractor adds a `#fragment` to the `url`.
   - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review`, `Description` and `Price` is connected to exactly one `Fact`.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
 - The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.
+- `weight` is a part of the identity of an edge. Weight history: the edge with a changed `weight` is a new edge next to the previous one, which is deleted and keeps its `weight`, e.g., `had_experience` with 0.25 next to `experience` with 0.5. Two nodes have one active edge of a type at most.
 - The graph contains the system node `Commit` with the properties:
   - `idf`: string, the `runID` as is, provided by the system that mutates the database state, e.g., data extraction run, or data aggregation run ID.
   - `gitSha`: string, git state SHA that corresponds to the app that mutates the database state.

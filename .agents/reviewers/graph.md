@@ -19,7 +19,7 @@ You review graph-related changes in the cigarsdb repository. You fix what you fi
    - an update sets all properties of the stored node to those of the input: missing ones are removed, `idf` survives, and an equal node is skipped;
    - nodes with the same type and `idf` but different properties in one input are rejected before anything is stored;
    - the stored active edges that start at a node of the input and are missing in the whole input are deleted, without special cases for particular node types; the edges of other nodes stay untouched, and nodes are never deleted;
-   - deletion renames the edge type to `had_<type>` natively and keeps `identifier` and the properties; recreation reverses it; an active and a `had_` edge of the same type never exist together between the same two nodes;
+   - deletion renames the edge type to `had_<type>` natively and keeps `identifier` and the properties; recreation reverses it; an active and a `had_` edge of the same type exist together between the same two nodes only if their `weight` differs, and at most one is active;
    - every mutation merges the `Commit`, which gets `createdAt` and `gitSha` on creation, and records its bookkeeping edges in the same transaction: `edgeDeleted` once per `Commit` and node, in every database, and `edgeCreated`, also for a restored edge, in the vault only;
    - every update of a node of any type records `nodeUpdated` with all previous properties;
    - `MERGE` keys are backed by a constraint or index; bulk writes use batched `UNWIND`;

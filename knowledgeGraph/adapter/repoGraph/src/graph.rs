@@ -19,7 +19,7 @@ impl Graph {
         self.nodes.len() - 1
     }
 
-    /// Adds the edge between the nodes with the indices `from` and `to`.
+    /// Adds the edge between the nodes with the indices `from` and `to`, without a weight.
     pub fn add_edge(&mut self, edge_type: impl Into<String>, from: usize, to: usize) {
         self.edges.push(Edge::new(edge_type, from, to));
     }
@@ -56,13 +56,15 @@ impl Node {
 ///
 /// `type` is text, as in the data model. It is checked by [`validate`](crate::validate). Use
 /// [`EdgeType`](crate::EdgeType) to spell it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Edge {
     pub r#type: String,
     /// Index of the start node in [`Graph::nodes`].
     pub from: usize,
     /// Index of the end node in [`Graph::nodes`].
     pub to: usize,
+    /// The property `weight`, which the data model defines for some edges only.
+    pub weight: Option<f64>,
 }
 
 impl Edge {
@@ -72,7 +74,15 @@ impl Edge {
             r#type: edge_type.into(),
             from,
             to,
+            weight: None,
         }
+    }
+
+    /// Sets the weight.
+    #[must_use]
+    pub fn with_weight(mut self, weight: f64) -> Self {
+        self.weight = Some(weight);
+        self
     }
 }
 

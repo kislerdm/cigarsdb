@@ -30,13 +30,14 @@ The README "Data Model" section is the source of truth.
 - The merge knows nothing about particular node types. Only the properties and the `idf` keys depend on the type, and they are defined in `model.rs`.
 - Two nodes with the same type and `idf` but different properties in one input are invalid: reject them before the first query.
 - Every edge gets `identifier` (uuidV7) on creation: `MERGE (a)-[r:shape]->(b) ON CREATE SET r.identifier = $identifier`. The exception is `nodeUpdated`: one edge per update, so use `CREATE` after skipping the nodes whose properties are equal. `MERGE` would make the time of a call grow quadratically.
-- `Write` has the full current state of its nodes. For every node of the input, of any type, the stored active edges that start at it and are missing in the input are deleted, and the deleted ones that are in the input again are restored. Edges are compared by type, start and end node, after uniting the graphs of the call. Edges that only end at a node of the input, and nodes that are not in the input stay untouched. Nodes are never deleted.
-- Deleting an edge means renaming its type to `had_<type>`; recreating it removes the prefix. An active and a deleted edge of the same type never exist together between the same two nodes. Cypher cannot change a relationship type in place and APOC is forbidden, so do it natively in one transaction: create the new edge, copy all properties including `identifier`, delete the old edge.
+- `Write` has the full current state of its nodes. For every node of the input, of any type, the stored active edges that start at it and are missing in the input are deleted, and the deleted ones that are in the input again are restored. Edges are compared by type, start and end node, and `weight`, after uniting the graphs of the call. Edges that only end at a node of the input, and nodes that are not in the input stay untouched. Nodes are never deleted.
+- Deleting an edge means renaming its type to `had_<type>`; recreating it removes the prefix. An active and a deleted edge of the same type exist together between the same two nodes only if their `weight` differs, and at most one is active: a changed `weight` is another edge, and the deleted ones are its history. Two edges of the input that differ in `weight` only are rejected. Cypher cannot change a relationship type in place and APOC is forbidden, so do it natively in one transaction: create the new edge, copy all properties including `identifier`, delete the old edge.
 
   ```cypher
   UNWIND $rows AS row
   MATCH (a:Fact {idf: row.from})-[old:shape]->(b)
   WHERE labels(b)[0] = 'Vitola' AND b.idf = row.to
+      AND (old.weight = row.weight OR (old.weight IS NULL AND row.weight IS NULL))
   CREATE (a)-[new:had_shape]->(b)
   SET new = properties(old)
   DELETE old

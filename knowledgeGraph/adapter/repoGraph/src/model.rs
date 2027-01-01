@@ -223,6 +223,12 @@ impl NodeType {
             required("shopName", PropertyType::String),
             required("unit", PropertyType::Int),
         ];
+        const REVIEW: &[Property] = &[
+            required("v", PropertyType::String),
+            required("source", PropertyType::String),
+            optional("score", PropertyType::Float),
+            optional("date", PropertyType::String),
+        ];
         const TEXT: &[Property] = &[required("v", PropertyType::String)];
 
         match self {
@@ -231,6 +237,7 @@ impl NodeType {
             Self::RingGauge => RING_GAUGE,
             Self::Image | Self::Video => MEDIA,
             Self::Price => PRICE,
+            Self::Review => REVIEW,
             Self::CigarBoxpressed
             | Self::CigarShortfiller
             | Self::Discontinued
@@ -249,7 +256,6 @@ impl NodeType {
             | Self::Country
             | Self::Flavor
             | Self::Description
-            | Self::Review
             | Self::BeverageName
             | Self::BeverageBrand
             | Self::BeverageStrength
@@ -386,6 +392,14 @@ pub(crate) fn is_edge_allowed(from: NodeType, edge_type: EdgeType, to: NodeType)
         .any(|(start, edge, ends)| *start == from && *edge == edge_type && ends.contains(&to))
 }
 
+/// Whether the data model defines the optional property `weight` for the edge.
+pub(crate) const fn has_weight(from: NodeType, edge_type: EdgeType, to: NodeType) -> bool {
+    matches!(
+        (from, edge_type, to),
+        (NodeType::Fact, EdgeType::Experience, NodeType::Flavor)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -422,9 +436,8 @@ mod tests {
         let (name, definition) = line.trim().split_once(": ").unwrap();
         let text = match definition {
             "string, url" => "url",
-            "string, optional" => "string, optional",
             "int" | "Unix epoch, int64" => "int",
-            "float64" | "string" => definition,
+            "float64" | "float64, optional" | "string" | "string, optional" => definition,
             _ => unreachable!("unexpected definition: {line}"),
         };
         (name.to_owned(), text.to_owned())
@@ -454,14 +467,27 @@ mod tests {
 
     #[test]
     fn edges_match_the_readme() {
-        let expected: BTreeSet<String> = readme_section("Edges:", "```")
-            .iter()
-            .map(|line| line.trim().trim_start_matches("- ").to_owned())
-            .collect();
+        // an edge ends with a colon if the lines of its properties follow
+        let mut expected: BTreeSet<String> = BTreeSet::new();
+        let mut edge = "";
+        for line in readme_section("Edges:", "```") {
+            if let Some(text) = line.trim().strip_prefix("- ") {
+                edge = text.trim_end_matches(':');
+                expected.insert(edge.to_owned());
+            } else {
+                expected.insert(format!("{edge} {}", line.trim()));
+            }
+        }
         let got: BTreeSet<String> = EDGES
             .iter()
-            .flat_map(|(from, edge, ends)| ends.iter().map(move |to| (from, edge, to)))
-            .map(|(from, edge, to)| format!("{from}-[:{edge}]->{to}"))
+            .flat_map(|&(from, edge, ends)| ends.iter().map(move |&to| (from, edge, to)))
+            .flat_map(|(from, edge, to)| {
+                let text = format!("{from}-[:{edge}]->{to}");
+                let weight =
+                    has_weight(from, edge, to).then(|| format!("{text} weight: float64, optional"));
+                [Some(text), weight]
+            })
+            .flatten()
             .collect();
         assert_eq!(got, expected);
         for edge_type in EdgeType::ALL {

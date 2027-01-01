@@ -353,12 +353,72 @@ fn price() -> Node {
         .with("unit", 20)
 }
 
+fn description(v: &str) -> Node {
+    Node::new(NodeType::Description).with("v", v)
+}
+
+fn review(v: &str) -> Node {
+    Node::new(NodeType::Review)
+        .with("v", v)
+        .with("source", "Magazine")
+}
+
+#[test]
+fn a_review_requires_its_text_and_source() {
+    let with_end = |node| graph_with_end(EdgeType::TextInfo, node);
+    let full = review("Great stick")
+        .with("score", 95.0)
+        .with("date", "02/2009");
+    for node in [review("Great stick"), full] {
+        assert_eq!(validate(&[with_end(node)]), Ok(()));
+    }
+    for property in ["v", "source"] {
+        let mut node = review("Great stick");
+        node.properties.remove(property);
+        assert_eq!(node_error(node), NodeError::MissingProperty { property });
+    }
+    assert!(matches!(
+        node_error(review("Great stick").with("score", "95")),
+        NodeError::WrongPropertyType {
+            property: "score",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn rejects_a_weight_out_of_the_data_model() {
+    assert_eq!(
+        edge_error(vitola(), Edge::new(EdgeType::Shape, 0, 2).with_weight(0.5)),
+        EdgeError::UnexpectedWeight {
+            from: NodeType::Fact,
+            edge_type: EdgeType::Shape,
+            to: NodeType::Vitola
+        }
+    );
+    let flavor = Node::new(NodeType::Flavor).with("v", "nuts");
+    let edge = Edge::new(EdgeType::Experience, 0, 2);
+    assert_eq!(
+        edge_error(flavor.clone(), edge.clone().with_weight(f64::NAN)),
+        EdgeError::NotFiniteWeight
+    );
+
+    let mut graph = graph_with(flavor);
+    graph.edges.push(edge.clone().with_weight(0.5));
+    assert_eq!(validate(std::slice::from_ref(&graph)), Ok(()));
+    graph.edges.push(edge.with_weight(0.25));
+    assert_eq!(
+        validate(&[graph]).unwrap_err().to_string(),
+        "invalid edge `experience` (graph 0, edge 2): `weight` differs from the edge \
+         (graph 0, edge 1) between the same nodes"
+    );
+}
+
 #[test]
 fn text_and_price_require_exactly_one_fact() {
-    let text = |node_type| Node::new(node_type).with("v", "Great stick");
     for (edge_type, node) in [
-        (EdgeType::TextInfo, text(NodeType::Description)),
-        (EdgeType::TextInfo, text(NodeType::Review)),
+        (EdgeType::TextInfo, description("Great stick")),
+        (EdgeType::TextInfo, review("Great stick")),
         (EdgeType::Price, price()),
     ] {
         let node_type = node.r#type.clone();
@@ -393,7 +453,7 @@ fn text_and_price_require_exactly_one_fact() {
 
 #[test]
 fn review_edge_does_not_count_as_a_fact() {
-    let mut graph = graph_with(Node::new(NodeType::Review).with("v", "Great stick"));
+    let mut graph = graph_with(review("Great stick"));
     graph.add_edge(EdgeType::Reviews, 2, 1);
     assert!(matches!(
         validate(&[graph]),
@@ -414,12 +474,11 @@ fn graph_with_end(edge_type: EdgeType, end: Node) -> Graph {
 /// Two nodes with the same `idf`, and different properties.
 fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
     let mut cases = vec![];
-    for node_type in [NodeType::Description, NodeType::Review] {
-        let node = Node::new(node_type);
+    for node in [description, review] {
         cases.push((
             EdgeType::TextInfo,
-            node.clone().with("v", "Great stick"),
-            node.with("v", "Bad stick"),
+            node("Great stick"),
+            node("Bad stick"),
             "v",
             "https://example.com/cigars#1".to_owned(),
         ));
@@ -587,7 +646,7 @@ fn equal_idf_of_different_types_is_valid() {
         [gauge, length].map(|node| graph_with_end(EdgeType::Shape, node)),
         [
             named(EdgeType::TextInfo, NodeType::Description, "Great stick"),
-            named(EdgeType::TextInfo, NodeType::Review, "Bad stick"),
+            graph_with_end(EdgeType::TextInfo, review("Bad stick")),
         ],
         [
             named(EdgeType::Experience, NodeType::Flavor, "Flavored"),
@@ -645,8 +704,7 @@ fn error_message_identifies_the_input() {
         "invalid edge `id` (graph 0, edge 1): \
          `CigarName-[:id]->Fact` is not defined in the data model"
     );
-    let text =
-        |v: &str| graph_with_end(EdgeType::TextInfo, Node::new(NodeType::Review).with("v", v));
+    let text = |v: &str| graph_with_end(EdgeType::TextInfo, review(v));
     assert_eq!(
         validate(&[text("Great stick"), text("Bad stick")])
             .unwrap_err()

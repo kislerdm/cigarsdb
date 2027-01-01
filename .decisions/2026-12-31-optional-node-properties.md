@@ -1,1 +1,1 @@
-Data model: `info` of `Image` and `Video` is optional, all other node properties are required.
+`info` of `Image` and `Video`, `score` and `date` of `Review` are optional, as is the edge `weight`. Other properties are required.

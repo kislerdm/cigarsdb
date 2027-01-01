@@ -8,7 +8,8 @@ use url::{SyntaxViolation, Url};
 use crate::error::{EdgeError, GraphError, NodeError, ValidationError};
 use crate::graph::{Edge, Graph, Node, Value};
 use crate::model::{
-    EdgeType, IDF, NodeType, PropertyType, is_edge_allowed, is_system_edge, is_system_node,
+    EdgeType, IDF, NodeType, PropertyType, has_weight, is_edge_allowed, is_system_edge,
+    is_system_node,
 };
 
 /// Verifies that all graphs follow the data model.
@@ -35,11 +36,13 @@ pub(crate) struct ValidNode<'a> {
     pub(crate) properties: &'a BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ValidEdge {
     pub(crate) edge_type: EdgeType,
     pub(crate) from: usize,
     pub(crate) to: usize,
+    /// Finite.
+    pub(crate) weight: Option<f64>,
 }
 
 /// Validates all graphs, and calculates `idf` of their nodes.
@@ -50,6 +53,7 @@ pub(crate) fn check(graphs: &[Graph]) -> Result<Vec<ValidGraph<'_>>, ValidationE
         .map(|(index, graph)| check_graph(index, graph))
         .collect::<Result<Vec<_>, _>>()?;
     check_conflicts(&graphs)?;
+    check_weights(&graphs)?;
     Ok(graphs)
 }
 
@@ -187,6 +191,37 @@ fn check_conflicts(graphs: &[ValidGraph<'_>]) -> Result<(), ValidationError> {
     Ok(())
 }
 
+/// Verifies that the edges of the same type between the same nodes have the same weight.
+///
+/// Otherwise both would be current values of the same attribute.
+fn check_weights(graphs: &[ValidGraph<'_>]) -> Result<(), ValidationError> {
+    let mut first_edges = HashMap::new();
+    for (graph_index, graph) in graphs.iter().enumerate() {
+        for (edge_index, edge) in graph.edges.iter().enumerate() {
+            let (from, to) = (&graph.nodes[edge.from], &graph.nodes[edge.to]);
+            if !has_weight(from.node_type, edge.edge_type, to.node_type) {
+                continue;
+            }
+            let ends = [from, to].map(|node| (node.node_type, node.idf.as_deref()));
+            let &mut (first_graph, first_edge, first) = first_edges
+                .entry((edge.edge_type, ends))
+                .or_insert((graph_index, edge_index, edge.weight));
+            if edge.weight != first {
+                return Err(ValidationError::Edge {
+                    graph: graph_index,
+                    edge: edge_index,
+                    edge_type: edge.edge_type.to_string(),
+                    reason: EdgeError::WeightConflict {
+                        graph: first_graph,
+                        edge: first_edge,
+                    },
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 fn has_type(value: &Value, value_type: PropertyType) -> bool {
     match (value_type, value) {
         (PropertyType::String, Value::String(_)) | (PropertyType::Int, Value::Int(_)) => true,
@@ -241,10 +276,23 @@ fn check_edge(edge: &Edge, node_types: &[NodeType]) -> Result<ValidEdge, EdgeErr
             to,
         });
     }
+    if let Some(weight) = edge.weight {
+        if !has_weight(from, edge_type, to) {
+            return Err(EdgeError::UnexpectedWeight {
+                from,
+                edge_type,
+                to,
+            });
+        }
+        if !weight.is_finite() {
+            return Err(EdgeError::NotFiniteWeight);
+        }
+    }
     Ok(ValidEdge {
         edge_type,
         from: edge.from,
         to: edge.to,
+        weight: edge.weight,
     })
 }
 
@@ -487,6 +535,81 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Equal weights are one edge, whatever the order of the nodes is.
+    #[test]
+    fn edges_with_different_weights_are_rejected() {
+        let flavor = |weight: Option<f64>| {
+            let (mut graph, _) = graph(NodeType::Fact, EdgeType::Experience, NodeType::Flavor);
+            graph.edges[0].weight = weight;
+            graph
+        };
+        for (first, second) in [
+            (Some(0.5), Some(0.25)),
+            (Some(0.5), None),
+            (None, Some(0.5)),
+        ] {
+            let error = check(&[flavor(first), flavor(second)]).unwrap_err();
+            assert_eq!(
+                error,
+                ValidationError::Edge {
+                    graph: 1,
+                    edge: 0,
+                    edge_type: "experience".to_owned(),
+                    reason: EdgeError::WeightConflict { graph: 0, edge: 0 },
+                }
+            );
+
+            // in one graph, between copies of the nodes
+            let mut graph = flavor(first);
+            let copies = flavor(second);
+            graph.nodes.extend(copies.nodes);
+            graph.edges.push(Edge {
+                from: 2,
+                to: 3,
+                ..copies.edges[0].clone()
+            });
+            assert!(matches!(
+                check(&[graph]).unwrap_err(),
+                ValidationError::Edge {
+                    graph: 0,
+                    edge: 1,
+                    reason: EdgeError::WeightConflict { graph: 0, edge: 0 },
+                    ..
+                }
+            ));
+            assert!(check(&[flavor(first), flavor(first)]).is_ok());
+
+            // another flavour
+            let mut other = flavor(second);
+            other.nodes[1] = Node::new(NodeType::Flavor).with("v", "other");
+            assert!(check(&[flavor(first), other]).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_weight_is_finite_and_defined_by_the_data_model() {
+        for &(from, edge_type, ends) in EDGES {
+            for &to in ends {
+                let expected = (from, edge_type, to)
+                    != (NodeType::Fact, EdgeType::Experience, NodeType::Flavor);
+                let edge = Edge::new(edge_type, 0, 1).with_weight(0.5);
+                let error = expected.then_some(EdgeError::UnexpectedWeight {
+                    from,
+                    edge_type,
+                    to,
+                });
+                assert_eq!(check_edge(&edge, &[from, to]).err(), error);
+            }
+        }
+        for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let edge = Edge::new(EdgeType::Experience, 0, 1).with_weight(weight);
+            assert_eq!(
+                check_edge(&edge, &[NodeType::Fact, NodeType::Flavor]),
+                Err(EdgeError::NotFiniteWeight)
+            );
         }
     }
 

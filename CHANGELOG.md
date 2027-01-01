@@ -34,6 +34,7 @@
 - Added the extractor `cigarworld` with the parsing of the German cigar listing, brand, series and cigar pages of cigarworld.de, without samplers and user reviews; the pages are not fetched or stored yet.
 - Added the conversion of a brand, series and cigar of cigarworld.de to graphs of the data model to the extractor `cigarworld`: values are stored as stated, unreadable ones are reported, and ratings and the prices of discontinued packages are left out.
 - Added the German names of the countries and the German placeholders, e.g. "Kuba" and "unbekannt / geheim", and "Haiti" and "Iran" to the library `values` of the extractors.
+- Added the properties `source`, `score` and `date` to the node `Review`, and the optional property `weight` to the edge `experience` between `Fact` and `Flavor`: an edge with a changed `weight` is a new edge, and the previous one is kept as `had_experience` with its `weight`.
 
 ## 0.5.0 - 2026-11-23
 

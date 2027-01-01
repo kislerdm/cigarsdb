@@ -91,6 +91,18 @@ pub enum EdgeError {
         edge_type: EdgeType,
         to: NodeType,
     },
+    #[error("`weight` of `{from}-[:{edge_type}]->{to}` is not defined in the data model")]
+    UnexpectedWeight {
+        from: NodeType,
+        edge_type: EdgeType,
+        to: NodeType,
+    },
+    #[error("`weight` must be a finite float64")]
+    NotFiniteWeight,
+    /// Two edges of the same type between the same nodes have different weights, or only one of
+    /// them has one. `graph` and `edge` locate the first of them.
+    #[error("`weight` differs from the edge (graph {graph}, edge {edge}) between the same nodes")]
+    WeightConflict { graph: usize, edge: usize },
 }
 
 /// Why the database cannot be opened.

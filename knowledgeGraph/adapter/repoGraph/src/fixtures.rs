@@ -1,7 +1,7 @@
 //! Valid graphs for the unit tests.
 
 use crate::graph::{Graph, Node, Value};
-use crate::model::{EdgeType, NodeType, PropertyType};
+use crate::model::{EdgeType, NodeType, PropertyType, has_weight};
 
 pub(crate) const URL: &str = "https://example.com/cigars#1";
 
@@ -21,7 +21,14 @@ pub(crate) fn node(node_type: NodeType) -> (Node, Option<String>) {
             node.with("url", "https://example.com/1").with("info", "x"),
             "https://example.com/1",
         ),
-        NodeType::Description | NodeType::Review => (node.with("v", "Great stick"), URL),
+        NodeType::Description => (node.with("v", "Great stick"), URL),
+        NodeType::Review => (
+            node.with("v", "Great stick")
+                .with("source", "Magazine")
+                .with("score", 92.5)
+                .with("date", "02/2009"),
+            URL,
+        ),
         NodeType::Price => (
             node.with("v", 12.5)
                 .with("originalCurrency", "EUR")
@@ -62,7 +69,8 @@ pub(crate) fn variants(node_type: NodeType) -> Vec<(&'static str, Node)> {
     variants
 }
 
-/// The smallest valid graph with the edge as the last one, and the expected `idf` values.
+/// The smallest valid graph with the edge as the last one, and the expected `idf` values. The edge
+/// has a weight if the data model defines one.
 pub(crate) fn graph(
     from: NodeType,
     edge_type: EdgeType,
@@ -85,5 +93,8 @@ pub(crate) fn graph(
     };
     let end = add(&mut graph, to);
     graph.add_edge(edge_type, start, end);
+    if has_weight(from, edge_type, to) {
+        graph.edges[0].weight = Some(0.25);
+    }
     (graph, idfs)
 }

@@ -75,7 +75,7 @@ fn dump(client: &Client) -> Vec<String> {
 fn data(client: &Client) -> Vec<String> {
     let nodes = "MATCH (n) WHERE NOT n:Commit RETURN labels(n), properties(n)";
     let edges = "MATCH (a)-[r]->(b) WHERE NOT a:Commit RETURN labels(a), a.idf, type(r), \
-                 labels(b), b.idf";
+                 r.weight, labels(b), b.idf";
     let mut data: Vec<_> = [nodes, edges]
         .iter()
         .flat_map(|query| rows(client, query))
@@ -170,6 +170,29 @@ fn flavor(v: &str) -> (EdgeType, Node) {
     )
 }
 
+/// The `Fact` with a flavour for each weight, or without one.
+fn flavor_graph(flavors: &[(&str, Option<f64>)]) -> Graph {
+    let mut graph = fact_with(URL, flavors.iter().map(|(v, _)| flavor(v)));
+    for (edge, (_, weight)) in graph.edges.iter_mut().zip(flavors) {
+        edge.weight = *weight;
+    }
+    graph
+}
+
+/// The type, the flavour and the weight of the edges to the flavours, in the order of their
+/// creation.
+fn flavor_edges(client: &Client) -> Vec<Vec<DbValue>> {
+    rows(
+        client,
+        "MATCH (:Fact)-[r]->(n:Flavor) RETURN type(r), n.v, r.weight ORDER BY r.identifier",
+    )
+}
+
+fn flavor_edge(edge_type: &str, v: &str, weight: impl Into<Option<f64>>) -> Vec<DbValue> {
+    let weight = weight.into().map_or(DbValue::Null, DbValue::Float);
+    vec![text(edge_type), text(v), weight]
+}
+
 /// The node as the queries below return it: `idf` is unique within a type only.
 fn typed<'a>(node_type: impl fmt::Display, idf: impl Into<Option<&'a str>>) -> String {
     match idf.into() {
@@ -251,7 +274,11 @@ fn reversed(graph: &Graph) -> Graph {
     Graph {
         nodes: graph.nodes.iter().rev().cloned().collect(),
         edges: edges
-            .map(|e| Edge::new(e.r#type.clone(), last - e.from, last - e.to))
+            .map(|e| Edge {
+                from: last - e.from,
+                to: last - e.to,
+                ..e.clone()
+            })
             .collect(),
     }
 }
@@ -262,9 +289,11 @@ fn joined(graphs: &[Graph]) -> Graph {
     for graph in graphs {
         let first = joined.nodes.len();
         joined.nodes.extend(graph.nodes.iter().cloned());
-        for edge in &graph.edges {
-            joined.add_edge(edge.r#type.clone(), first + edge.from, first + edge.to);
-        }
+        joined.edges.extend(graph.edges.iter().map(|edge| Edge {
+            from: first + edge.from,
+            to: first + edge.to,
+            ..edge.clone()
+        }));
     }
     joined
 }
@@ -431,6 +460,22 @@ fn writes_media_without_info() {
 }
 
 #[test]
+fn writes_a_review_without_its_optional_properties() {
+    let all = node(NodeType::Review).0;
+    for missing in [&["score"][..], &["date"], &["score", "date"]] {
+        let mut review = all.clone();
+        review
+            .properties
+            .retain(|name, _| !missing.contains(&name.as_str()));
+        let client = client();
+        client
+            .write(&[fact_with(URL, [(EdgeType::TextInfo, review.clone())])])
+            .unwrap();
+        assert_eq!(stored(&client, NodeType::Review), [expected(&review, URL)]);
+    }
+}
+
+#[test]
 fn invalid_input_leaves_the_graph_intact() {
     let valid = || fact_with(URL, [name("No. 2")]);
     let with_node = |node| {
@@ -443,7 +488,7 @@ fn invalid_input_leaves_the_graph_intact() {
         graph.edges.push(edge);
         graph
     };
-    let review = |v| (EdgeType::TextInfo, Node::new(NodeType::Review).with("v", v));
+    let review = |v| (EdgeType::TextInfo, node(NodeType::Review).0.with("v", v));
     let invalid = [
         Graph {
             nodes: vec![],
@@ -459,7 +504,10 @@ fn invalid_input_leaves_the_graph_intact() {
         with_node(Node::new(NodeType::Vitola).with("v", 1)),
         with_node(Node::new(NodeType::Vitola).with("v", "x").with("w", "x")),
         with_node(Node::new(NodeType::Vitola).with("v", "x").with(IDF, "x")),
-        with_node(Node::new(NodeType::Review).with("v", "not connected")),
+        with_node(node(NodeType::Review).0),
+        with_edge(Edge::new(EdgeType::Shape, 0, 2).with_weight(0.5)),
+        flavor_graph(&[("nuts", Some(f64::NAN))]),
+        flavor_graph(&[("nuts", Some(0.5)), ("nuts", Some(0.25))]),
         with_edge(Edge::new("form", 0, 2)),
         with_edge(Edge::new("nodeCreated", 0, 2)),
         with_edge(Edge::new("had_shape", 0, 2)),
@@ -571,7 +619,7 @@ fn ends_with_the_same_idf() -> Vec<(FactEnds, Option<&'static str>)> {
         (
             vec![
                 end(EdgeType::TextInfo, NodeType::Description, "a"),
-                end(EdgeType::TextInfo, NodeType::Review, "b"),
+                (EdgeType::TextInfo, node(NodeType::Review).0),
             ],
             Some(URL),
         ),
@@ -826,7 +874,7 @@ fn edges_of_start_nodes_with_the_same_idf_are_independent() {
 /// All nodes have the `idf` of the `Fact`, and one of them changes.
 #[test]
 fn an_update_is_recorded_only_for_the_node_of_its_type() {
-    let text = |node_type| (EdgeType::TextInfo, Node::new(node_type).with("v", "old"));
+    let text = |node_type| (EdgeType::TextInfo, node(node_type).0.with("v", "old"));
     let media = |node_type| {
         let node = Node::new(node_type).with("url", URL);
         (EdgeType::Media, node.with("info", "old"))
@@ -925,7 +973,12 @@ fn stored_node_gets_the_properties_of_the_input() {
         (NodeType::Video, "info", 1),
         (NodeType::Video, "info", 2),
         (NodeType::Description, "v", 1),
-        (NodeType::Review, "v", 1),
+        (NodeType::Review, "v", 4),
+        (NodeType::Review, "source", 4),
+        (NodeType::Review, "score", 3),
+        (NodeType::Review, "score", 4),
+        (NodeType::Review, "date", 3),
+        (NodeType::Review, "date", 4),
     ];
     assert_eq!(covered, BTreeSet::from(expected));
 }
@@ -1164,6 +1217,136 @@ fn every_edge_is_deleted_and_restored() {
             assert_eq!(deletions(&client), deleted);
         }
     }
+}
+
+/// Every run states another weight of one flavour, and the last one the first weight again. The
+/// previous weights are the history, as with a price.
+#[test]
+fn a_changed_weight_is_another_edge() {
+    let input = |weight| [flavor_graph(&[("nuts", weight), ("earth", Some(0.5))])];
+    let earth = || flavor_edge("experience", "earth", 0.5);
+    let nuts = |edge_type, weight: Option<f64>| flavor_edge(edge_type, "nuts", weight);
+    let fact = typed(NodeType::Fact, URL);
+
+    let mut client = client();
+    client.write(&input(Some(0.25))).unwrap();
+    let mut identifiers = column(
+        &client,
+        "MATCH (:Fact)-[r]->(:Flavor) RETURN r.identifier ORDER BY r.identifier",
+    );
+    // the edges are created in the order of their ends
+    assert_eq!(
+        flavor_edges(&client),
+        [earth(), nuts("experience", Some(0.25))]
+    );
+
+    let (active, deleted) = ("experience", "had_experience");
+    for (run, weight, expected) in [
+        (
+            2,
+            Some(0.75),
+            vec![nuts(deleted, Some(0.25)), nuts(active, Some(0.75))],
+        ),
+        (
+            3,
+            None,
+            vec![
+                nuts(deleted, Some(0.25)),
+                nuts(deleted, Some(0.75)),
+                nuts(active, None),
+            ],
+        ),
+        (
+            4,
+            Some(0.25),
+            vec![
+                nuts(active, Some(0.25)),
+                nuts(deleted, Some(0.75)),
+                nuts(deleted, None),
+            ],
+        ),
+        (
+            5,
+            None,
+            vec![
+                nuts(deleted, Some(0.25)),
+                nuts(deleted, Some(0.75)),
+                nuts(active, None),
+            ],
+        ),
+    ] {
+        let run_id = format!("run-{run}");
+        client = next_run(client, &run_id);
+        client.write(&input(weight)).unwrap();
+        assert_eq!(flavor_edges(&client), [vec![earth()], expected].concat());
+        // the earlier edges keep their identifiers
+        let stored = column(
+            &client,
+            "MATCH (:Fact)-[r]->(:Flavor) RETURN r.identifier ORDER BY r.identifier",
+        );
+        assert_eq!(stored[..identifiers.len()], identifiers);
+        identifiers = stored;
+        // only the changed flavour is recorded, its new edge is not
+        let records: Vec<_> = deletions(&client)
+            .into_iter()
+            .filter(|record| record[0] == run_id)
+            .collect();
+        assert_eq!(
+            records,
+            [&fact, "Flavor nuts"].map(|node| deletion(&run_id, node))
+        );
+
+        let before = dump(&client);
+        client = next_run(client, "repeated");
+        client.write(&input(weight)).unwrap();
+        assert_eq!(dump(&client), before);
+    }
+    assert_eq!(identifiers.len(), 4);
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
+
+    // without the flavour, none of its edges is active
+    client
+        .write(&[flavor_graph(&[("earth", Some(0.5))])])
+        .unwrap();
+    assert_eq!(count(&client, "()-[:experience]->(:Flavor {v: 'nuts'})"), 0);
+    assert_eq!(
+        count(&client, "()-[:had_experience]->(:Flavor {v: 'nuts'})"),
+        3
+    );
+}
+
+/// The edge has no property for a missing weight, and the exact number for a stated one.
+#[test]
+fn a_weight_survives_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.rl");
+    let path = path.to_str().unwrap();
+    let input = [flavor_graph(&[
+        ("a", Some(6.0 / 44.0)),
+        ("b", Some(1.0)),
+        ("c", None),
+    ])];
+
+    let client = open(path, RUN);
+    client.write(&input).unwrap();
+    let before = dump(&client);
+    assert_eq!(
+        flavor_edges(&client),
+        [
+            flavor_edge("experience", "a", 6.0 / 44.0),
+            flavor_edge("experience", "b", 1.0),
+            flavor_edge("experience", "c", None),
+        ]
+    );
+    assert_eq!(
+        count(&client, "(:Fact)-[r]->(:Flavor) WHERE size(keys(r)) = 1"),
+        1
+    );
+    drop(client);
+
+    let client = open(path, "run-2");
+    client.write(&input).unwrap();
+    assert_eq!(dump(&client), before);
 }
 
 #[test]
@@ -1687,7 +1870,7 @@ fn repeated_queries_change_nothing() {
     let deleted = input.edges.iter().map(|(&kind, edges)| {
         let edges = edges
             .iter()
-            .map(|&(from, to)| (from.map(str::to_owned), to.map(str::to_owned)));
+            .map(|&(from, to, weight)| (from.map(str::to_owned), to.map(str::to_owned), weight));
         (kind, edges.collect())
     });
     let deleted: StoredEdges = deleted.collect();

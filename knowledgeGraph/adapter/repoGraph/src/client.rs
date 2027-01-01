@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
@@ -29,7 +30,8 @@ pub trait GraphRepository: Send + Sync {
     /// input does not have is removed.
     ///
     /// The input has the full current state of its nodes: a stored edge that starts at one of them,
-    /// and that no graph of the call has, is marked as deleted, and is restored when it returns.
+    /// and that no graph of the call has, is marked as deleted, and is restored when it returns. An
+    /// edge with another weight is another edge.
     /// Hence all edges of a node have to be in the same call: a second call with other edges of
     /// the node deletes the ones of the first call. The nodes that are not in the input keep their
     /// edges, and nodes are never deleted.
@@ -38,9 +40,9 @@ pub trait GraphRepository: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Returns [`WriteError::Invalid`] if a graph does not follow the data model, or two nodes
-    /// with the same type and `idf` have different properties, and [`WriteError::Storage`] if the
-    /// database fails.
+    /// Returns [`WriteError::Invalid`] if a graph does not follow the data model, two nodes with
+    /// the same type and `idf` have different properties, or two edges of the same type between the
+    /// same nodes have different weights, and [`WriteError::Storage`] if the database fails.
     fn write(&self, graphs: &[Graph]) -> Result<(), WriteError>;
 }
 
@@ -129,14 +131,38 @@ type EdgeKind = (NodeType, EdgeType, NodeType);
 /// can have the same: it identifies a node only together with the type.
 type Idf<'a> = Option<&'a str>;
 
-/// `idf` of the start and end nodes.
-type Ends<'a> = (Idf<'a>, Idf<'a>);
+/// What tells the edges of an [`EdgeKind`] apart: `idf` of the start and end nodes, and the weight.
+/// An edge with another weight is another edge: both are stored, and only one of them is active.
+type EdgeKey<'a> = (Idf<'a>, Idf<'a>, Option<Weight>);
 
-/// The stored edges, by the `idf` of their start and end nodes.
-type StoredEdges = BTreeMap<EdgeKind, BTreeSet<StoredEnds>>;
+type StoredEdges = BTreeMap<EdgeKind, BTreeSet<StoredEdgeKey>>;
 
-/// [`Ends`] as they are read from the database.
-type StoredEnds = (Option<String>, Option<String>);
+/// [`EdgeKey`] as it is read from the database.
+type StoredEdgeKey = (Option<String>, Option<String>, Option<Weight>);
+
+/// The weight of an edge. It is finite, hence ordered: the validation rejects any other.
+#[derive(Debug, Clone, Copy)]
+struct Weight(f64);
+
+impl Ord for Weight {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.partial_cmp(&other.0).unwrap_or(Ordering::Equal)
+    }
+}
+
+impl PartialOrd for Weight {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Weight {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Weight {}
 
 /// The distinct nodes and edges of all graphs. The nodes with the same type and `idf` are equal.
 ///
@@ -144,7 +170,7 @@ type StoredEnds = (Option<String>, Option<String>);
 #[derive(Default)]
 struct Input<'a> {
     nodes: BTreeMap<NodeType, BTreeMap<Idf<'a>, &'a ValidNode<'a>>>,
-    edges: BTreeMap<EdgeKind, BTreeSet<Ends<'a>>>,
+    edges: BTreeMap<EdgeKind, BTreeSet<EdgeKey<'a>>>,
 }
 
 impl<'a> Input<'a> {
@@ -161,7 +187,11 @@ impl<'a> Input<'a> {
                     .edges
                     .entry((from.node_type, edge.edge_type, to.node_type))
                     .or_default()
-                    .insert((from.idf.as_deref(), to.idf.as_deref()));
+                    .insert((
+                        from.idf.as_deref(),
+                        to.idf.as_deref(),
+                        edge.weight.map(Weight),
+                    ));
             }
         }
         input
@@ -173,9 +203,9 @@ impl<'a> Input<'a> {
 struct Changes<'a> {
     created: BTreeMap<NodeType, Vec<&'a ValidNode<'a>>>,
     updated: BTreeMap<NodeType, Vec<&'a ValidNode<'a>>>,
-    created_edges: BTreeMap<EdgeKind, Vec<Ends<'a>>>,
+    created_edges: BTreeMap<EdgeKind, Vec<EdgeKey<'a>>>,
     deleted_edges: StoredEdges,
-    restored_edges: BTreeMap<EdgeKind, Vec<Ends<'a>>>,
+    restored_edges: BTreeMap<EdgeKind, Vec<EdgeKey<'a>>>,
 }
 
 impl Changes<'_> {
@@ -311,19 +341,20 @@ impl Store {
         }
         let (mut active, deleted) = self.find_edges(input)?;
         for (&kind, edges) in &input.edges {
-            for &(from, to) in edges {
-                let ends = (from.map(str::to_owned), to.map(str::to_owned));
+            for &key in edges {
+                let (from, to, weight) = key;
+                let stored = (from.map(str::to_owned), to.map(str::to_owned), weight);
                 // What is left in `active` is not in the input.
-                if active.get_mut(&kind).is_some_and(|v| v.remove(&ends)) {
+                if active.get_mut(&kind).is_some_and(|v| v.remove(&stored)) {
                     continue;
                 }
-                let is_deleted = deleted.get(&kind).is_some_and(|v| v.contains(&ends));
+                let is_deleted = deleted.get(&kind).is_some_and(|v| v.contains(&stored));
                 let target = if is_deleted {
                     &mut changes.restored_edges
                 } else {
                     &mut changes.created_edges
                 };
-                target.entry(kind).or_default().push((from, to));
+                target.entry(kind).or_default().push(key);
             }
         }
         active.retain(|_, edges| !edges.is_empty());
@@ -368,9 +399,19 @@ impl Store {
                 )],
             )?;
             for row in rows {
-                let [from, DbValue::String(edge_type), DbValue::String(end), to] = row.as_slice()
+                let [
+                    from,
+                    DbValue::String(edge_type),
+                    DbValue::String(end),
+                    to,
+                    weight,
+                ] = row.as_slice()
                 else {
                     continue;
+                };
+                let weight = match weight {
+                    DbValue::Float(weight) => Some(Weight(*weight)),
+                    _ => None,
                 };
                 let (edges, edge_type) = match edge_type.strip_prefix(DELETED_EDGE_PREFIX) {
                     Some(edge_type) => (&mut deleted, edge_type),
@@ -378,10 +419,11 @@ impl Store {
                 };
                 // An edge that the data model does not define is not managed here.
                 if let (Ok(edge_type), Ok(end)) = (edge_type.parse(), end.parse()) {
-                    edges
-                        .entry((label, edge_type, end))
-                        .or_default()
-                        .insert((idf_from(from), idf_from(to)));
+                    edges.entry((label, edge_type, end)).or_default().insert((
+                        idf_from(from),
+                        idf_from(to),
+                        weight,
+                    ));
                 }
             }
         }
@@ -442,13 +484,10 @@ impl Store {
         }))
     }
 
-    fn create_edges(&mut self, kind: EdgeKind, edges: &[Ends<'_>]) -> Result<(), WriteError> {
-        let rows = edges.iter().map(|&(from, to)| {
-            map([
-                ("from", idf_value(from)),
-                ("to", idf_value(to)),
-                ("identifier", self.clock.identifier()),
-            ])
+    fn create_edges(&mut self, kind: EdgeKind, edges: &[EdgeKey<'_>]) -> Result<(), WriteError> {
+        let rows = edges.iter().map(|&key| {
+            let identifier = ("identifier", self.clock.identifier());
+            map(edge_row(key).into_iter().chain([identifier]))
         });
         let rows = list(rows);
         self.run(
@@ -464,13 +503,13 @@ impl Store {
         let mut ends: BTreeMap<NodeType, BTreeSet<Idf<'_>>> = BTreeMap::new();
         for (&kind, edges) in edges {
             let (from_type, _, to_type) = kind;
-            for (from, to) in edges {
+            for (from, to, _) in edges {
                 ends.entry(from_type).or_default().insert(from.as_deref());
                 ends.entry(to_type).or_default().insert(to.as_deref());
             }
             let rows = edges
                 .iter()
-                .map(|(from, to)| ends_row((from.as_deref(), to.as_deref())));
+                .map(|(from, to, weight)| map(edge_row((from.as_deref(), to.as_deref(), *weight))));
             self.run(
                 "delete the edges",
                 &edge_query(DELETE_EDGES, kind),
@@ -494,11 +533,12 @@ impl Store {
         Ok(())
     }
 
-    fn restore_edges(&mut self, kind: EdgeKind, edges: &[Ends<'_>]) -> Result<(), WriteError> {
+    fn restore_edges(&mut self, kind: EdgeKind, edges: &[EdgeKey<'_>]) -> Result<(), WriteError> {
+        let rows = edges.iter().map(|&key| map(edge_row(key)));
         self.run(
             "restore the edges",
             &edge_query(RESTORE_EDGES, kind),
-            [("rows", list(edges.iter().copied().map(ends_row)))],
+            [("rows", list(rows))],
         )?;
         Ok(())
     }
@@ -532,7 +572,7 @@ const FIND_NODES: &str = "UNWIND $rows AS row
 /// All edges that start at the nodes. The system edges start at the commit only.
 const FIND_EDGES: &str = "UNWIND $rows AS row
     MATCH (:{label}{key})-[r]->(b)
-    RETURN row.idf, type(r), labels(b)[0], b.idf";
+    RETURN row.idf, type(r), labels(b)[0], b.idf, r.weight";
 
 const MERGE_COMMIT: &str = "MERGE (c:Commit {idf: $runID})
     ON CREATE SET c.createdAt = $createdAt, c.gitSha = $gitSha";
@@ -558,20 +598,27 @@ const UPDATE_NODES: &str = "UNWIND $rows AS row
     SET r += properties(n)
     SET n = row.properties";
 
+/// An edge without a weight gets none: to set null stores nothing. The weight is not in the pattern
+/// of `MERGE`: the nodes have one active edge of a type at most, as the one with another weight is
+/// deleted before.
 const CREATE_EDGES: &str = "UNWIND $rows AS row
     MATCH (a:{from}{from_key})
     MATCH (b:{to}{to_key})
     MERGE (a)-[r:{type}]->(b)
-    ON CREATE SET r.identifier = row.identifier";
+    ON CREATE SET r.identifier = row.identifier, r.weight = row.weight";
 
 /// The type of an edge cannot be changed: the edge is replaced by one with the same properties.
 ///
 /// The end node is only a filter, without the label in the pattern: `relate` could start from it
 /// otherwise, and would read all its edges for every row, e.g. the ones of a flavour that half of
 /// the `Fact`s have. A node has a single label.
+///
+/// The same nodes can have several deleted edges of a type, each with another weight, hence the
+/// weight is compared. It is null for an edge without one, and null equals nothing.
 const DELETE_EDGES: &str = "UNWIND $rows AS row
     MATCH (a:{from}{from_key})-[old:{type}]->(b)
     WHERE labels(b)[0] = '{to}'{and_to_key}
+        AND (old.weight = row.weight OR (old.weight IS NULL AND row.weight IS NULL))
     CREATE (a)-[new:{deleted}]->(b)
     SET new = properties(old)
     DELETE old";
@@ -580,6 +627,7 @@ const DELETE_EDGES: &str = "UNWIND $rows AS row
 const RESTORE_EDGES: &str = "UNWIND $rows AS row
     MATCH (a:{from}{from_key})-[old:{deleted}]->(b)
     WHERE labels(b)[0] = '{to}'{and_to_key}
+        AND (old.weight = row.weight OR (old.weight IS NULL AND row.weight IS NULL))
     CREATE (a)-[new:{type}]->(b)
     SET new = properties(old)
     DELETE old";
@@ -623,9 +671,14 @@ fn edge_query(template: &str, (from, edge_type, to): EdgeKind) -> String {
         .replace("{to}", to.as_str())
 }
 
-/// The parameter `row` of the queries that rename an edge.
-fn ends_row((from, to): Ends<'_>) -> DbValue {
-    map([("from", idf_value(from)), ("to", idf_value(to))])
+/// The entries of the parameter `row` that identify an edge.
+fn edge_row((from, to, weight): EdgeKey<'_>) -> [(&'static str, DbValue); 3] {
+    let weight = weight.map_or(DbValue::Null, |Weight(v)| DbValue::Float(v));
+    [
+        ("from", idf_value(from)),
+        ("to", idf_value(to)),
+        ("weight", weight),
+    ]
 }
 
 /// `idf` in the parameters of the queries. The null is never stored.
