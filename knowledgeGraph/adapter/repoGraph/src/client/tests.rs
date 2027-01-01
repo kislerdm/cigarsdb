@@ -1643,18 +1643,19 @@ fn order_and_split_of_the_input_do_not_matter() {
 
 #[test]
 fn repeated_queries_change_nothing() {
+    // The store has no constraint that would reject a second node of a type without `idf`.
+    let input = |info| {
+        let ends = [name("1"), (EdgeType::Media, image(Some(info)))];
+        fact_with(URL, ends.into_iter().chain(flags()))
+    };
     let client = client();
-    client
-        .write(&[fact_with(
-            URL,
-            [name("1"), (EdgeType::Media, image(Some("front")))],
-        )])
-        .unwrap();
+    client.write(&[input("front")]).unwrap();
     let before = dump(&client);
 
     // The queries do not rely on the client to skip the stored nodes: `CREATE_NODES` keeps their
     // values, and `UPDATE_NODES` skips the equal ones.
-    let mut graph = fact_with(URL, [name("1"), (EdgeType::Media, image(Some("back")))]);
+    let same = [input("front")];
+    let mut graph = input("back");
     graph.nodes[0] = fact(URL).with("createdAt", 1);
     let input = [graph];
     let graphs = check(&input).unwrap();
@@ -1666,10 +1667,6 @@ fn repeated_queries_change_nothing() {
         let nodes: Vec<_> = nodes.values().copied().collect();
         store.create_nodes(RUN, label, &nodes).unwrap();
     }
-    let same = [fact_with(
-        URL,
-        [name("1"), (EdgeType::Media, image(Some("front")))],
-    )];
     for node in &check(&same).unwrap()[0].nodes {
         store.update_nodes(RUN, node.node_type, &[node]).unwrap();
     }
