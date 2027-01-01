@@ -395,27 +395,25 @@ fn description(v: &str) -> Node {
 }
 
 fn review(v: &str) -> Node {
-    Node::new(NodeType::Review)
-        .with("v", v)
-        .with("source", "Magazine")
+    Node::new(NodeType::Review).with("v", v)
 }
 
 #[test]
-fn a_review_requires_its_text_and_source() {
+fn a_review_requires_its_text_only() {
     let with_end = |node| graph_with_end(EdgeType::TextInfo, node);
     let full = review("Great stick")
-        .with("score", 95.0)
-        .with("date", "02/2009");
+        .with("score", "95")
+        .with("date", "02/2009")
+        .with("source", "Magazine");
     for node in [review("Great stick"), full] {
         assert_eq!(validate(&[with_end(node)]), Ok(()));
     }
-    for property in ["v", "source"] {
-        let mut node = review("Great stick");
-        node.properties.remove(property);
-        assert_eq!(node_error(node), NodeError::MissingProperty { property });
-    }
+    assert_eq!(
+        node_error(Node::new(NodeType::Review).with("source", "Magazine")),
+        NodeError::MissingProperty { property: "v" }
+    );
     assert!(matches!(
-        node_error(review("Great stick").with("score", "95")),
+        node_error(review("Great stick").with("score", 95.0)),
         NodeError::WrongPropertyType {
             property: "score",
             ..

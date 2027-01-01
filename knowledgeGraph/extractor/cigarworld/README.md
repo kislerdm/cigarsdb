@@ -77,6 +77,7 @@ The fields of every page are mapped in `sources.yaml`. The decisions behind it:
 
 Each magazine rating with a text is a `Review` node: the text is `v`, the magazine name `source`, "Punkte: 95" `score`, and "Ausgabe: 02/2009" `date`.
 
+- The points are stored as the text that the page states, e.g. "95", and not as a number.
 - A rating without a text is not stored. The points and the issue can be missing.
 - Each rating has its own `Fact`. Its `url` is the one of the cigar page with the magazine and the issue as the fragment, e.g. `#magazinbewertung-finest-tabacco-02-2009`, so that it stays the same when the page adds another rating. A second rating of the same issue ends with `-2`.
 - The `Review` is connected with `reviews` to the name, the series and the brand of the cigar.

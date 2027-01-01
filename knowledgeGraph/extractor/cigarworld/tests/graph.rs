@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
 
-use adapter_repo_graph::{Client, Graph, GraphRepository, validate};
+use adapter_repo_graph::{Client, Graph, GraphRepository, Value, validate};
 use extractor_cigarworld::{
     Aroma, Brand, Cigar, Conversion, MagazineRating, NoGraph, Offer, Series, Stamp, UnreadValue,
     brand_graph, cigar_graph, parse_brand, parse_cigar, parse_series, series_graph,
@@ -124,7 +124,12 @@ fn reviews(graph: &Graph) -> Vec<Reviewed> {
             assert_eq!(of_fact[0].r#type, "textInfo");
             let review = &graph.nodes[of_fact[0].to];
             assert_eq!(review.r#type, "Review");
-            let property = |name: &str| review.properties.get(name).map(ToString::to_string);
+            let property = |name: &str| {
+                review.properties.get(name).map(|value| {
+                    assert!(matches!(value, Value::String(_)), "{name}: {value:?}");
+                    value.to_string()
+                })
+            };
             let of = graph.edges.iter().filter(|e| e.from == of_fact[0].to);
             Reviewed {
                 fragment: node.properties["url"]
@@ -468,35 +473,45 @@ fn a_magazine_rating_may_lack_its_points_and_issue() {
     assert_eq!(conversion.unread_values, []);
 }
 
+/// The points are not parsed: a number keeps its spelling, and any other text is stored as well.
 #[test]
-fn a_magazine_rating_that_cannot_be_read_is_reported() {
-    let conversion = with_ratings(vec![
-        MagazineRating {
-            points: Some("95/100".to_owned()),
+fn the_points_of_a_magazine_rating_are_stored_as_stated() {
+    for (points, score) in [
+        ("95", Some("95")),
+        ("92.50", Some("92.50")),
+        ("95/100", Some("95/100")),
+        ("N/A", None),
+        ("unbekannt", None),
+    ] {
+        let conversion = with_ratings(vec![MagazineRating {
+            points: Some(points.to_owned()),
             ..rating(Some("Gut."))
-        },
-        MagazineRating {
-            magazine: None,
-            ..rating(Some("Sehr gut."))
-        },
-    ]);
+        }]);
 
-    let fragment = "magazinbewertung-cigar-journal-frühjahr-2009";
-    assert_eq!(
-        reviews(&conversion.graph),
-        [review(
-            fragment,
-            "Cigar Journal",
-            None,
-            Some("Frühjahr 2009")
-        )]
-    );
+        assert_eq!(
+            reviews(&conversion.graph),
+            [review(
+                "magazinbewertung-cigar-journal-frühjahr-2009",
+                "Cigar Journal",
+                score,
+                Some("Frühjahr 2009")
+            )]
+        );
+        assert_eq!(conversion.unread_values, [], "{points}");
+    }
+}
+
+#[test]
+fn a_magazine_rating_without_the_name_of_the_magazine_is_reported() {
+    let conversion = with_ratings(vec![MagazineRating {
+        magazine: None,
+        ..rating(Some("Sehr gut."))
+    }]);
+
+    assert_eq!(reviews(&conversion.graph), []);
     assert_eq!(
         conversion.unread_values,
-        [
-            unread("magazine_ratings.points", "95/100"),
-            unread("magazine_ratings.text", "Sehr gut."),
-        ]
+        [unread("magazine_ratings.text", "Sehr gut.")]
     );
 }
 

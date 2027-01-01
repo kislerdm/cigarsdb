@@ -344,7 +344,7 @@ Tests:
 - Verify that the database is created if `path` does not exist, and that the existing data are preserved if it does.
 - Verify `Write` success given the valid input, use the in-memory database:
   - every node type with its properties defined in the data model.
-  - `Image` and `Video` with and without the optional property `info`, and `Review` with and without `score` and `date`.
+  - `Image` and `Video` with and without the optional property `info`, and `Review` with and without `score`, `date` and `source`.
   - every combination of the start node, edge and end node defined in the data model.
 - Verify `Write` failure if `nodes`, or `edges` of a `Graph` is missing or empty.
 - Verify `Write` failure if the `type` of a node, or an edge does not correspond to the enum.
@@ -521,12 +521,12 @@ Nodes:
   # free text review, e.g., of a magazine
   Review:
     v: string
-    # who published the review, e.g., the name of the magazine
-    source: string
     # points that the source gives, as stated, e.g., 95
-    score: float64, optional
+    score: string, optional
     # when the source published the review, as stated, e.g., the issue 02/2009
     date: string, optional
+    # who published the review, e.g., the name of the magazine
+    source: string, optional
   # beverage name, e.g, Coke Zero
   BeverageName:
     v: string
@@ -601,14 +601,22 @@ Edges:
   - Fact-[:experience]->Flavor:
       # share of the flavour in the whole flavour profile, e.g., 0.25 for the score 2 if all scores sum up to 8
       weight: float64, optional
-  - Fact-[:experience]->CigarStrength
-  - Fact-[:experience]->CigarBody
-  - Fact-[:experience]->Place
-  - Fact-[:experience]->WeatherCondition
-  - Fact-[:experience]->BeverageStrength
-  - Fact-[:experience]->BeverageBody
-  - Fact-[:experience]->FoodStrength
-  - Fact-[:experience]->FoodBody
+  - Fact-[:experience]->CigarStrength:
+      weight: float64, optional
+  - Fact-[:experience]->CigarBody:
+      weight: float64, optional
+  - Fact-[:experience]->Place:
+      weight: float64, optional
+  - Fact-[:experience]->WeatherCondition:
+      weight: float64, optional
+  - Fact-[:experience]->BeverageStrength:
+      weight: float64, optional
+  - Fact-[:experience]->BeverageBody:
+      weight: float64, optional
+  - Fact-[:experience]->FoodStrength:
+      weight: float64, optional
+  - Fact-[:experience]->FoodBody:
+      weight: float64, optional
   - Fact-[:price]->Price
   - Fact-[:media]->Image
   - Fact-[:media]->Video
@@ -648,6 +656,7 @@ Edges:
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
 - The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.
+- The `experience` edge has optional property `weight` stored as float.
 - `weight` is a part of the identity of an edge. Weight history: the edge with a changed `weight` is a new edge next to the previous one, which is deleted and keeps its `weight`, e.g., `had_experience` with 0.25 next to `experience` with 0.5. Two nodes have one active edge of a type at most.
 - The graph contains the system node `Commit` with the properties:
   - `idf`: string, the `runID` as is, provided by the system that mutates the database state, e.g., data extraction run, or data aggregation run ID.

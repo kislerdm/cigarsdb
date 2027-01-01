@@ -228,9 +228,9 @@ impl NodeType {
         ];
         const REVIEW: &[Property] = &[
             required("v", PropertyType::String),
-            required("source", PropertyType::String),
-            optional("score", PropertyType::Float),
+            optional("score", PropertyType::String),
             optional("date", PropertyType::String),
+            optional("source", PropertyType::String),
         ];
         const TEXT: &[Property] = &[required("v", PropertyType::String)];
 
@@ -401,12 +401,9 @@ pub(crate) fn is_edge_allowed(from: NodeType, edge_type: EdgeType, to: NodeType)
         .any(|(start, edge, ends)| *start == from && *edge == edge_type && ends.contains(&to))
 }
 
-/// Whether the data model defines the optional property `weight` for the edge.
-pub(crate) const fn has_weight(from: NodeType, edge_type: EdgeType, to: NodeType) -> bool {
-    matches!(
-        (from, edge_type, to),
-        (NodeType::Fact, EdgeType::Experience, NodeType::Flavor)
-    )
+/// Whether the data model defines the optional property `weight` for the edges of the type.
+pub(crate) const fn has_weight(edge_type: EdgeType) -> bool {
+    matches!(edge_type, EdgeType::Experience)
 }
 
 #[cfg(test)]
@@ -492,8 +489,7 @@ mod tests {
             .flat_map(|&(from, edge, ends)| ends.iter().map(move |&to| (from, edge, to)))
             .flat_map(|(from, edge, to)| {
                 let text = format!("{from}-[:{edge}]->{to}");
-                let weight =
-                    has_weight(from, edge, to).then(|| format!("{text} weight: float64, optional"));
+                let weight = has_weight(edge).then(|| format!("{text} weight: float64, optional"));
                 [Some(text), weight]
             })
             .flatten()

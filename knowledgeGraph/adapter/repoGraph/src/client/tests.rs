@@ -462,7 +462,12 @@ fn writes_media_without_info() {
 #[test]
 fn writes_a_review_without_its_optional_properties() {
     let all = node(NodeType::Review).0;
-    for missing in [&["score"][..], &["date"], &["score", "date"]] {
+    for missing in [
+        &["score"][..],
+        &["date"],
+        &["source"],
+        &["score", "date", "source"],
+    ] {
         let mut review = all.clone();
         review
             .properties
@@ -1024,7 +1029,7 @@ fn stored_node_gets_the_properties_of_the_input() {
             }
         }
     }
-    // With the number of the properties: `info` is optional.
+    // With the number of the properties: some of them are optional.
     let expected = [
         (NodeType::Fact, "createdAt", 2),
         (NodeType::Image, "info", 1),
@@ -1034,6 +1039,7 @@ fn stored_node_gets_the_properties_of_the_input() {
         (NodeType::Video, "info", 2),
         (NodeType::Description, "v", 1),
         (NodeType::Review, "v", 4),
+        (NodeType::Review, "source", 3),
         (NodeType::Review, "source", 4),
         (NodeType::Review, "score", 3),
         (NodeType::Review, "score", 4),
@@ -1373,6 +1379,34 @@ fn a_changed_weight_is_another_edge() {
         count(&client, "()-[:had_experience]->(:Flavor {v: 'nuts'})"),
         3
     );
+}
+
+/// The weight and its history do not depend on the node that the `Fact` experiences.
+#[test]
+fn every_experience_keeps_its_previous_weight() {
+    let experiences = EDGES
+        .iter()
+        .filter(|(_, edge_type, _)| *edge_type == EdgeType::Experience)
+        .flat_map(|&(from, edge_type, ends)| ends.iter().map(move |&to| (from, edge_type, to)));
+    for (from, edge_type, to) in experiences {
+        let (mut input, _) = graph(from, edge_type, to);
+        let client = client();
+        for weight in [0.25, 0.5] {
+            input.edges[0].weight = Some(weight);
+            client.write(std::slice::from_ref(&input)).unwrap();
+        }
+        assert_eq!(
+            rows(
+                &client,
+                "MATCH (:Fact)-[r]->(n) RETURN type(r), labels(n)[0], r.weight ORDER BY r.identifier",
+            ),
+            [("had_experience", 0.25), ("experience", 0.5)].map(|(edge_type, weight)| vec![
+                text(edge_type),
+                text(to.as_str()),
+                DbValue::Float(weight)
+            ])
+        );
+    }
 }
 
 /// The edge has no property for a missing weight, and the exact number for a stated one.

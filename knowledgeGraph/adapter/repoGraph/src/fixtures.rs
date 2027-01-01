@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use crate::graph::{Graph, Node, Value};
+use crate::graph::{Edge, Graph, Node, Value};
 use crate::model::{EDGES, EdgeType, NodeType, PropertyType, has_weight};
 
 pub(crate) const URL: &str = "https://example.com/cigars#1";
@@ -26,9 +26,9 @@ pub(crate) fn node(node_type: NodeType) -> (Node, Option<String>) {
         NodeType::Description => (node.with("v", "Great stick"), URL),
         NodeType::Review => (
             node.with("v", "Great stick")
-                .with("source", "Magazine")
-                .with("score", 92.5)
-                .with("date", "02/2009"),
+                .with("score", "92.5")
+                .with("date", "02/2009")
+                .with("source", "Magazine"),
             URL,
         ),
         NodeType::Price => (
@@ -99,9 +99,8 @@ pub(crate) fn graph(
         start
     };
     let end = add(&mut graph, to);
-    graph.add_edge(edge_type, start, end);
-    if has_weight(from, edge_type, to) {
-        graph.edges[0].weight = Some(0.25);
-    }
+    let mut edge = Edge::new(edge_type, start, end);
+    edge.weight = has_weight(edge_type).then_some(0.25);
+    graph.edges.push(edge);
     (graph, idfs)
 }

@@ -1,8 +1,9 @@
 //! The conversion of a [`Brand`], a [`Series`] and a [`Cigar`] to a graph of the data model each,
 //! with the `Fact` of its page.
 //!
-//! Texts are written exactly as the page states them. Only numbers are parsed, the length is
-//! converted to millimetres, and a tobacco follows the rule of all extractors, see
+//! Texts are written exactly as the page states them, also the points of a magazine rating. Only
+//! the values that the data model defines as numbers are parsed, the length is converted to
+//! millimetres, and a tobacco follows the rule of all extractors, see
 //! [`extractor_values::tobacco`]. A missing value, or a placeholder, gives no edge.
 //!
 //! The edges of a graph start at its `Fact`, whose `url` is the one of the page, and for a cigar also
@@ -515,9 +516,8 @@ impl Builder {
         let mut review = Node::new(NodeType::Review)
             .with("v", text)
             .with("source", magazine);
-        let points = rating.points.as_deref();
-        if let Some(score) = self.read("magazine_ratings.points", points, decimal) {
-            review = review.with("score", score);
+        if let Some(points) = stated(rating.points.as_deref()) {
+            review = review.with("score", points);
         }
         if let Some(issue) = issue {
             review = review.with("date", issue);

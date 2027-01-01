@@ -199,7 +199,7 @@ fn check_weights(graphs: &[ValidGraph<'_>]) -> Result<(), ValidationError> {
     for (graph_index, graph) in graphs.iter().enumerate() {
         for (edge_index, edge) in graph.edges.iter().enumerate() {
             let (from, to) = (&graph.nodes[edge.from], &graph.nodes[edge.to]);
-            if !has_weight(from.node_type, edge.edge_type, to.node_type) {
+            if !has_weight(edge.edge_type) {
                 continue;
             }
             let ends = [from, to].map(|node| (node.node_type, node.idf.as_deref()));
@@ -277,7 +277,7 @@ fn check_edge(edge: &Edge, node_types: &[NodeType]) -> Result<ValidEdge, EdgeErr
         });
     }
     if let Some(weight) = edge.weight {
-        if !has_weight(from, edge_type, to) {
+        if !has_weight(edge_type) {
             return Err(EdgeError::UnexpectedWeight {
                 from,
                 edge_type,
@@ -543,66 +543,80 @@ mod tests {
     /// Equal weights are one edge, whatever the order of the nodes is.
     #[test]
     fn edges_with_different_weights_are_rejected() {
-        let flavor = |weight: Option<f64>| {
-            let (mut graph, _) = graph(NodeType::Fact, EdgeType::Experience, NodeType::Flavor);
+        let experiences = EDGES
+            .iter()
+            .filter(|(_, edge_type, _)| *edge_type == EdgeType::Experience)
+            .flat_map(|&(from, _, ends)| ends.iter().map(move |&to| (from, to)));
+        for (from, to) in experiences {
+            for (first, second) in [
+                (Some(0.5), Some(0.25)),
+                (Some(0.5), None),
+                (None, Some(0.5)),
+            ] {
+                assert_weight_conflict(from, to, first, second);
+            }
+        }
+    }
+
+    fn assert_weight_conflict(
+        from: NodeType,
+        to: NodeType,
+        first: Option<f64>,
+        second: Option<f64>,
+    ) {
+        let experience = |weight: Option<f64>| {
+            let (mut graph, _) = graph(from, EdgeType::Experience, to);
             graph.edges[0].weight = weight;
             graph
         };
-        for (first, second) in [
-            (Some(0.5), Some(0.25)),
-            (Some(0.5), None),
-            (None, Some(0.5)),
-        ] {
-            let error = check(&[flavor(first), flavor(second)]).unwrap_err();
-            assert_eq!(
-                error,
-                ValidationError::Edge {
-                    graph: 1,
-                    edge: 0,
-                    edge_type: "experience".to_owned(),
-                    reason: EdgeError::WeightConflict { graph: 0, edge: 0 },
-                }
-            );
+        let error = check(&[experience(first), experience(second)]).unwrap_err();
+        assert_eq!(
+            error,
+            ValidationError::Edge {
+                graph: 1,
+                edge: 0,
+                edge_type: "experience".to_owned(),
+                reason: EdgeError::WeightConflict { graph: 0, edge: 0 },
+            }
+        );
 
-            // in one graph, between copies of the nodes
-            let mut graph = flavor(first);
-            let copies = flavor(second);
-            graph.nodes.extend(copies.nodes);
-            graph.edges.push(Edge {
-                from: 2,
-                to: 3,
-                ..copies.edges[0].clone()
-            });
-            assert!(matches!(
-                check(&[graph]).unwrap_err(),
-                ValidationError::Edge {
-                    graph: 0,
-                    edge: 1,
-                    reason: EdgeError::WeightConflict { graph: 0, edge: 0 },
-                    ..
-                }
-            ));
-            assert!(check(&[flavor(first), flavor(first)]).is_ok());
+        // in one graph, between copies of the nodes
+        let mut graph = experience(first);
+        let copies = experience(second);
+        graph.nodes.extend(copies.nodes);
+        graph.edges.push(Edge {
+            from: 2,
+            to: 3,
+            ..copies.edges[0].clone()
+        });
+        assert!(matches!(
+            check(&[graph]).unwrap_err(),
+            ValidationError::Edge {
+                graph: 0,
+                edge: 1,
+                reason: EdgeError::WeightConflict { graph: 0, edge: 0 },
+                ..
+            }
+        ));
+        assert!(check(&[experience(first), experience(first)]).is_ok());
 
-            // another flavour
-            let mut other = flavor(second);
-            other.nodes[1] = Node::new(NodeType::Flavor).with("v", "other");
-            assert!(check(&[flavor(first), other]).is_ok());
-        }
+        // another value
+        let mut other = experience(second);
+        other.nodes[1] = Node::new(to).with("v", "other");
+        assert!(check(&[experience(first), other]).is_ok());
     }
 
     #[test]
     fn a_weight_is_finite_and_defined_by_the_data_model() {
         for &(from, edge_type, ends) in EDGES {
             for &to in ends {
-                let expected = (from, edge_type, to)
-                    != (NodeType::Fact, EdgeType::Experience, NodeType::Flavor);
                 let edge = Edge::new(edge_type, 0, 1).with_weight(0.5);
-                let error = expected.then_some(EdgeError::UnexpectedWeight {
-                    from,
-                    edge_type,
-                    to,
-                });
+                let error =
+                    (edge_type != EdgeType::Experience).then_some(EdgeError::UnexpectedWeight {
+                        from,
+                        edge_type,
+                        to,
+                    });
                 assert_eq!(check_edge(&edge, &[from, to]).err(), error);
             }
         }
