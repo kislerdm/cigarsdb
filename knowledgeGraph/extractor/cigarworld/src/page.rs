@@ -1,20 +1,22 @@
-//! The pages of cigarworld.de: [`parse_brands`] reads the brand list, [`parse_brand`] a brand page,
-//! [`parse_series`] a series page, and [`parse_cigar`] the page of a single cigar.
+//! The pages of cigarworld.de: [`parse_listing`] reads a page of the listing of the cigars,
+//! [`parse_series`] a series page, [`parse_cigar`] the page of a single cigar, and [`parse_brand`]
+//! a brand page.
 //!
 //! The values are kept as written, only white space is collapsed. A value that a page does not state
 //! is absent. The user reviews, which name the members of the site, are not read.
 
 mod brand;
-mod brands;
 mod cigar;
 mod html;
+mod listing;
 mod series;
 mod url;
 
 pub use brand::{Brand, parse_brand};
-pub use brands::{BrandEntry, BrandList, parse_brands};
 pub use cigar::{Aroma, Attributes, Cigar, MagazineRating, Offer, Rating, Score, parse_cigar};
+pub use listing::{Listing, parse_listing};
 pub use series::{Series, SeriesCigar, parse_series};
+pub use url::listing as listing_url;
 
 /// A link of a page to another one.
 #[derive(Debug, Clone, PartialEq, Eq)]

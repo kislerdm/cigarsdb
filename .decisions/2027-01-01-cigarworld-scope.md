@@ -1,1 +1,1 @@
-cigarworld: only `/zigarren/` pages are read; a brand's cigarillos, tobacco and accessories are left out. By worker.
+cigarworld reads the listing /zigarren?von=, brand pages and cigars under /zigarren/; cigarillos, tobacco, accessories left out. By worker.

@@ -1,0 +1,14 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-sonnet-5-6
+- level: 4.5
+- summary:
+  - task `cigarworld`, step done: parsers follow `extractor/cigarworld/README.md` (the user's spec): `parse_listing` (`src/page/listing.rs`) and `listing_url` replace the brand list parser; `parse_brand`, `parse_series`, `parse_cigar` are unchanged. No request to cigarworld.de was made, and the user wants none.
+  - remaining: args `ccSeriesLimit`/`ccCigarLimit` (README `cli`); run (listing pages -> series -> cigars, each brand page once, batches of `ccCigarLimit`); convert; mapping in `sources.yaml` and user feedback.
+  - listing fixture (page 1 of 49): 29 series, 1 sampler, and 8 bestseller single cigars in `Listing.left_out`. There is no fixture of a later listing page.
+  - a series may be linked on several listing pages: `parse_listing` only removes the duplicates of one page.
+  - one `Write` must hold all edges of a node: with batches of `ccCigarLimit`, a series or brand node with edges must not be split over batches with different edges.
+  - open, ask the user: a brand page lists 30 articles; the next pages are disallowed by `robots.txt`. Series come from the listing now, so this only limits `Brand.series`/`Brand.cigars`.
+  - a sold-out series may be linked in the brand's text only (Diesel Crucible), and may be missing in the listing.
+  - offers come from JSON-LD, which also lists sold-out and discontinued packages; malformed JSON-LD fails the page.
+  - `Aroma.content`/`props` are digit strings whose labels are in a script, not in the page.

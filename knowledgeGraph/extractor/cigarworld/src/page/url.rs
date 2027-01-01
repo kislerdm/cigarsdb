@@ -1,7 +1,8 @@
-//! The urls that the pages link.
+//! The urls that the pages link, and the ones of the listing.
 //!
-//! Only urls without a query are followed: `robots.txt` disallows the search, e.g. the next pages of
-//! the articles of a brand under `/shop/suche`, and the filtered lists.
+//! Only links without a query are followed: `robots.txt` disallows the search, e.g. the next pages of
+//! the articles of a brand under `/shop/suche`, and the filtered lists. The only query that is
+//! requested is the page of the listing, `/zigarren?von=<offset>`, which `robots.txt` allows.
 
 /// The site, whose German pages are read.
 const SITE: &str = "https://www.cigarworld.de";
@@ -9,6 +10,9 @@ const SITE: &str = "https://www.cigarworld.de";
 /// The shortest number of a series that the urls hold. It tells a series apart from a name that
 /// ends with a number, e.g. "signature-2000".
 const SERIES_DIGITS: usize = 5;
+
+/// The number of articles of a page of the listing.
+const PAGE_SIZE: u32 = 30;
 
 /// What a link under the cigars leads to.
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +32,14 @@ pub(super) fn absolute(href: &str) -> String {
     } else {
         href.to_owned()
     }
+}
+
+/// The url of a page of the listing of the cigars, counted from 1. Its query `von` is the number
+/// of articles on the pages before it.
+#[must_use]
+pub fn listing(page: u32) -> String {
+    let offset = page.saturating_sub(1).saturating_mul(PAGE_SIZE);
+    format!("{SITE}/zigarren?von={offset}")
 }
 
 /// The path of a page of the site, if the link may be followed.
@@ -127,6 +139,7 @@ mod tests {
         for href in [
             "/shop/suche?hersteller=Davidoff&von=30",
             "/zigarren/kuba/a-01001_3?phvon=15",
+            "/zigarren?DMvon=10&DMbis=13&mySMKategorie=2",
             "/zigarren/kuba/a-01001_3?mySMKategorie=2",
             "/zigarren/kuba/filterKrit=2/a-01001_3",
             "/zigarren/../shop/suche",

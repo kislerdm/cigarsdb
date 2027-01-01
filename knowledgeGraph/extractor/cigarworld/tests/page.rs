@@ -5,13 +5,13 @@
 use std::collections::BTreeSet;
 
 use extractor_cigarworld::{
-    Aroma, Attributes, Brand, BrandEntry, Link, MagazineRating, Offer, PageError, Rating, Score,
-    SeriesCigar, parse_brand, parse_brands, parse_cigar, parse_series,
+    Aroma, Attributes, Brand, Link, MagazineRating, Offer, PageError, Rating, Score, SeriesCigar,
+    listing_url, parse_brand, parse_cigar, parse_listing, parse_series,
 };
 
 const SITE: &str = "https://www.cigarworld.de";
 
-const BRANDS: &[u8] = include_bytes!("fixtures/brands.html");
+const LISTING: &[u8] = include_bytes!("fixtures/listing.html");
 const DAVIDOFF: &[u8] = include_bytes!("fixtures/brand-davidoff.html");
 const DIESEL: &[u8] = include_bytes!("fixtures/brand-diesel.html");
 const GRAND_CRU: &[u8] = include_bytes!("fixtures/series-davidoff-grand-cru.html");
@@ -41,23 +41,99 @@ fn names(links: &[Link]) -> Vec<&str> {
 }
 
 #[test]
-fn the_brand_list_links_every_brand() {
-    let list = parse_brands(BRANDS).unwrap();
+fn the_listing_links_its_series_and_states_its_pages() {
+    let listing = parse_listing(LISTING).unwrap();
 
-    assert_eq!(list.count, Some(373));
-    assert_eq!(list.brands.len(), 373);
-    assert_eq!(list.left_out, Vec::<String>::new());
+    assert_eq!(listing.pages, 49);
     assert_eq!(
-        list.brands[0],
-        BrandEntry {
-            url: url("/1502"),
-            name: some("1502"),
-            products: Some(40),
-            image: some("https://www.cigarworld.de/bilder/brands/1502_250.jpg"),
-        }
+        listing.series[0],
+        link("/zigarren/kuba/regulares/cohiba-01002", "Cohiba Zigarren")
     );
-    assert!(list.brands.iter().any(|b| b.url == url("/davidoff")));
-    assert!(list.brands.iter().any(|b| b.url == url("/Colon_Angebote")));
+    let series: Vec<_> = listing.series.iter().map(|s| s.url.clone()).collect();
+    assert_eq!(
+        series,
+        [
+            "kuba/regulares/cohiba-01002",
+            "kuba/regulares/romeo-y-julieta-01013",
+            "kuba/regulares/montecristo-01007",
+            "kuba/regulares/partagas-01008",
+            "kuba/regulares/h-upmann-01016",
+            "kuba/regulares/hoyo-de-monterrey-01004",
+            "kuba/regulares/bolivar-01001",
+            "kuba/regulares/trinidad-01021",
+            "dominikanische-republik/davidoff-signature-01180011",
+            "kuba/regulares/cohiba-behike-90008612",
+            "kuba/regulares/jose-l-piedra-01022",
+            "dominikanische-republik/vegafina-classic-01124",
+            "kuba/regulares/montecristo-open-90006864",
+            "kuba/regulares/quintero-01011",
+            "honduras/flor-de-copan-01212",
+            "honduras/villa-zamorano-classic-01224001",
+            "kuba/regulares/ramon-allones-01025",
+            "nicaragua/oliva-serie-v-90004664",
+            "kuba/regulares/punch-01009",
+            "kuba/regulares/cohiba-maduro-5-90003936",
+            "dominikanische-republik/macanudo-maduro-01128",
+            "kuba/regulares/guantanamera-01027",
+            "dominikanische-republik/arturo-fuente-opus-x-01171601",
+            "kuba/regulares/por-larranaga-01010",
+            "kuba/regulares/cuaba-01018",
+            "nicaragua/casa-de-torres-01313",
+            "dominikanische-republik/davidoff-grand-cru-01180031",
+            "dominikanische-republik/santa-damiana-01114",
+            "nicaragua/davidoff-nicaragua-90013341",
+        ]
+        .map(|path| url(&format!("/zigarren/{path}")))
+    );
+    // the bestsellers, which are single cigars, and a sampler
+    assert_eq!(
+        listing.left_out,
+        [
+            "dominikanische-republik/cusano-dominican-bundle-robusto-01171301_6127",
+            "nicaragua/perla-de-calvano-short-robusto-90017390_62126",
+            "dominikanische-republik/quisqueya-maduro-robusto-90002317_9627",
+            "dominikanische-republik/domaine-de-lavalette-classic-corona-01140001_4541",
+            "nicaragua/skelton-live-your-dreams-toro-90014761_35331",
+            "honduras/villa-zamorano-classic-robusto-01224001_6210",
+            "dominikanische-republik/davidoff-signature-primeros-dominican-01180011_11966",
+            "dominikanische-republik/mustique-blue-robusto-90006388_16172",
+            "sampler/cigarworld-xxl-sampler-01901001",
+        ]
+        .map(|path| format!("/zigarren/{path}"))
+    );
+}
+
+#[test]
+fn a_series_that_the_listing_links_twice_is_one_series() {
+    let page = r#"
+        <select id="pagination_select"><option value="0" selected>1</option></select>
+        <a class="search-result-item-inner" href="/zigarren/kuba/a-01001" title="A"></a>
+        <a class="search-result-item-inner" href="/zigarren/kuba/a-01001" title="A"></a>"#;
+
+    let listing = parse_listing(page.as_bytes()).unwrap();
+
+    assert_eq!(listing.pages, 1);
+    assert_eq!(listing.series, [link("/zigarren/kuba/a-01001", "A")]);
+}
+
+/// Without the number of pages, a run would take the first page for the whole listing.
+#[test]
+fn a_listing_without_its_pages_or_articles_is_an_error() {
+    let article = r#"<a class="search-result-item-inner" href="/zigarren/kuba/a-01001"></a>"#;
+    let pagination = r#"<select id="pagination_select"><option value="0">1</option></select>"#;
+    for page in [article, pagination] {
+        assert!(matches!(
+            parse_listing(page.as_bytes()),
+            Err(PageError::Missing(_))
+        ));
+    }
+}
+
+#[test]
+fn a_page_of_the_listing_starts_after_the_articles_of_the_pages_before() {
+    assert_eq!(listing_url(1), url("/zigarren?von=0"));
+    assert_eq!(listing_url(2), url("/zigarren?von=30"));
+    assert_eq!(listing_url(49), url("/zigarren?von=1440"));
 }
 
 #[test]
@@ -397,17 +473,18 @@ fn an_unknown_attribute_is_reported() {
 
 #[test]
 fn a_page_of_another_kind_is_an_error() {
-    for page in [BRANDS, DIESEL, GRAND_CRU] {
+    for page in [LISTING, DIESEL, GRAND_CRU] {
         assert!(matches!(parse_cigar(page), Err(PageError::Missing(_))));
     }
-    for page in [BRANDS, DIESEL, NO_2] {
+    for page in [LISTING, DIESEL, NO_2] {
         assert!(matches!(parse_series(page), Err(PageError::Missing(_))));
     }
-    for page in [BRANDS, GRAND_CRU, NO_2] {
+    for page in [LISTING, GRAND_CRU, NO_2] {
         assert!(matches!(parse_brand(page), Err(PageError::Missing(_))));
     }
-    for page in [DIESEL, GRAND_CRU, NO_2] {
-        assert!(matches!(parse_brands(page), Err(PageError::Missing(_))));
+    // a brand page lists its articles like the listing does
+    for page in [GRAND_CRU, NO_2] {
+        assert!(matches!(parse_listing(page), Err(PageError::Missing(_))));
     }
 }
 

@@ -1,1 +1,1 @@
-cigarworld: a `/zigarren/` url ending `-<series>` is a series, `-<series>_<id>` a cigar. Urls with a query are not followed. By worker.
+cigarworld: /zigarren/ urls ending -<series> are series, -<series>_<id> cigars. Of urls with a query only /zigarren?von= is read. By worker.
