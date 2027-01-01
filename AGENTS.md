@@ -136,7 +136,6 @@ Each open item has a suggested default where one is available. Confirm with the 
 | HTTP framework for `api` on Lambda | `axum` with `lambda_http` |
 | HTML template engine | `askama` (templates stay plain `.html` files) |
 | Postgres driver | `sqlx` with compile-time-checked queries in offline mode |
-| HTML parser for extractors | `scraper` |
 | Lambda build tool | `cargo-lambda`, arm64 |
 | Terraform state backend and providers | S3 backend; `aws`, `cloudflare`, `kislerdm/neon` |
 | Feedback authentication provider and session/token mechanism | none suggested |

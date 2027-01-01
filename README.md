@@ -382,7 +382,7 @@ TODO
 
 #### Extractors
 
-The extractors are defined in `../knowledgeGraph/extractor`: one app per source of [sources.yaml](sources.yaml), and the library `values` with the code that several of them need.
+The extractors are defined in `../knowledgeGraph/extractor`: one app per source of [sources.yaml](sources.yaml), and the library `values` with the code that several of them need. The extractors of html pages parse them with the crate `scraper`.
 
 ##### values
 

@@ -1,0 +1,15 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-sonnet-5-6
+- level: 4.5
+- summary:
+  - task `cigarworld`, step done: pure parsing of the four page kinds (`src/page/`: `parse_brands`, `parse_brand`, `parse_series`, `parse_cigar`, tests in `tests/page.rs`); the sitemap parser is removed. No request to cigarworld.de was made, and the user wants none.
+  - open: `parse_brands` reads `/shop/marken/Zigarren`, as briefed. The user says the brands are on paginated `/zigarren` pages, linked by `a.search-result-item-inner`. There is no fixture of them: get one, then change the parser.
+  - remaining: args `ccSeriesLimit`/`ccCigarLimit` (README `cli`); run (one brand at a time, store per complete series); convert; mapping in `sources.yaml` and user feedback.
+  - open, ask the user: a brand page lists 30 articles; the next pages are `/shop/suche?...&von=30`, disallowed by `robots.txt` (Davidoff: 35 articles, 5 unreachable). `Brand.articles` and `Brand.pages` show it; log it.
+  - open: brand pages list single cigars besides the series (`Brand.cigars`), also of series that are not listed (Davidoff 90014346). `Cigar.series` leads to the series page.
+  - a sold-out series may be linked in the brand's text only (Diesel Crucible): not followed.
+  - the brand list has one odd url, `/Colon_Angebote`; `/<brand>` pages of other brands may differ from the two fixtures.
+  - offers come from JSON-LD, which also lists sold-out and discontinued packages; malformed JSON-LD fails the page.
+  - `Aroma.content`/`props` are digit strings whose labels are in a script, not in the page.
+  - series page: no pagination seen (8 of 8); compare `Series.articles` with the cigars and left-out ones.

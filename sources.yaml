@@ -10,7 +10,8 @@ html:
 -
   url: https://www.cigarworld.de/
   search: https://www.cigarworld.de/zigarren
-  detailFilters: []
+  detailFilters:
+    - class: VariantInfo
 -
   url: https://www.cigars.com/
   search: https://www.cigars.com/cigars-1/

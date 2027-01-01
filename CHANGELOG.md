@@ -31,7 +31,7 @@
 - Added the run of the extractor `humidordb`: it takes the brands one after another, fetches their cigars in batches of `ccLimit` concurrent requests, each id once, and stores each batch; it logs every brand, everything left out and the counts of the site that differ from its lists, stops after 20 requests in a row without an answer of the API, and fails if something was lost or nothing was stored.
 - Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests, stores each batch, logs failed pages and everything left out, and fails if pages were lost or nothing was stored.
 - Added the mapping of every field of cigarfinder.com and humidordb.com to the nodes and attributes of the data model to `sources.yaml`. The orchestrator adds it for every new extractor, and gets the user's feedback on it before the review.
-- Added the extractor `cigarworld` with the reading of the urls of the cigar and series pages from the German sitemap of cigarworld.de; the pages are not read yet.
+- Added the extractor `cigarworld` with the parsing of the German brand list, brand, series and cigar pages of cigarworld.de, without samplers and user reviews; the pages are not fetched or stored yet.
 
 ## 0.5.0 - 2026-11-23
 
