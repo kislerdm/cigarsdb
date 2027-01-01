@@ -880,6 +880,57 @@ fn edges_of_start_nodes_with_the_same_idf_are_independent() {
     }
 }
 
+/// The levels of the brands' hierarchy can have the same `idf`, and have edges of the same type: the
+/// one of a level is deleted and restored without the one of the other level.
+#[test]
+fn levels_of_the_brands_with_the_same_idf_are_independent() {
+    let [family, group, brand] = [
+        NodeType::CigarBrandFamily,
+        NodeType::CigarBrandGroup,
+        NodeType::CigarBrand,
+    ]
+    .map(|node_type| Node::new(node_type).with("v", "Oliva"));
+    let input = |of_family: bool, of_group: bool| {
+        let ends = [&family, &group].map(|node| (EdgeType::Id, node.clone()));
+        let mut graph = fact_with(URL, ends);
+        if of_family {
+            graph.add_edge(EdgeType::Sub, 1, 2);
+        }
+        if of_group {
+            let brand = graph.add_node(brand.clone());
+            graph.add_edge(EdgeType::Sub, 2, brand);
+        }
+        [graph]
+    };
+    let [family, group, brand] = [&family, &group, &brand].map(|v| typed(&v.r#type, "Oliva"));
+    let expected = |of_family: &str, of_group: &str| {
+        [
+            [family.clone(), of_family.into(), group.clone()],
+            [group.clone(), of_group.into(), brand.clone()],
+            edge(URL, "id", &family),
+            edge(URL, "id", &group),
+        ]
+    };
+    for (of_family, of_group, edge_types, lost) in [
+        (false, true, ("had_sub", "sub"), [&family, &group]),
+        (true, false, ("sub", "had_sub"), [&brand, &group]),
+    ] {
+        let client = client();
+        client.write(&input(true, true)).unwrap();
+        assert_eq!(edges(&client), expected("sub", "sub"));
+        let properties = edge_properties(&client);
+
+        let client = next_run(client, "run-2");
+        client.write(&input(of_family, of_group)).unwrap();
+        assert_eq!(edges(&client), expected(edge_types.0, edge_types.1));
+        assert_eq!(deletions(&client), lost.map(|v| deletion("run-2", v)));
+
+        client.write(&input(true, true)).unwrap();
+        assert_eq!(edges(&client), expected("sub", "sub"));
+        assert_eq!(edge_properties(&client), properties);
+    }
+}
+
 /// All nodes have the `idf` of the `Fact`, and one of them changes.
 #[test]
 fn an_update_is_recorded_only_for_the_node_of_its_type() {
