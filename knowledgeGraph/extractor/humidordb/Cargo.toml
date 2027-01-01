@@ -12,10 +12,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+adapter_cli.workspace = true
+adapter_http.workspace = true
+adapter_logging.workspace = true
 adapter_repo_graph.workspace = true
 extractor_values.workspace = true
+futures-util.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 tempfile.workspace = true

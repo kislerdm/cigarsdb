@@ -3,7 +3,8 @@
 use std::fmt;
 use std::str::FromStr;
 
-const API: &str = "https://humidordb.com/api";
+/// The root of the API of the site.
+pub(crate) const API: &str = "https://humidordb.com/api";
 
 /// Where the site keeps a cigar: it decides the endpoint that serves it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

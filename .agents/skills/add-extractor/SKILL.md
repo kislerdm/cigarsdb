@@ -40,15 +40,16 @@ knowledgeGraph/extractor/<source>/
     └── binary.rs       --help and wrong arguments only: nothing that could reach the source
 ```
 
-`extractor/cigarfinder` is the reference. A source with listing and detail pages adds a module that reads the detail urls of a listing.
+`extractor/cigarfinder` is the reference for a paged listing, `extractor/humidordb` for an API with several levels, e.g. brands, their lines, and the single cigars. A source with listing and detail pages adds a module that reads the detail urls of a listing.
 
 - `run` takes the `adapter_http::Client`, the `GraphRepository`, the `Logger` and the `Timer`, so that tests need no network, clock or sleep. Build one client and one repository per run.
 - Use `adapter_http` for every request, with `Client::fetch` for a page: it owns retries, back-off and the default User-Agent. Do not create another HTTP client. It returns a response of a status that is not retried, e.g. 404: check the status.
-- Fetch in batches of at most `ccLimit` concurrent requests, and start the next batch when the previous one is stored. Do not pause between requests or batches: the retries of `adapter_http`, which follow `Retry-After`, slow the extractor down when the server asks for it. Do not add another retry or delay.
+- Fetch in batches of at most `ccLimit` concurrent requests, and start the next batch when the previous one is stored. With several levels, take the entries of the upper one, e.g. the brands, one after another, and finish and store each before the next one. Do not pause between requests or batches: the retries of `adapter_http`, which follow `Retry-After`, slow the extractor down when the server asks for it. Do not add another retry or delay.
 - Use `adapter_repo_graph` for every write: `write` blocks, call it in `tokio::task::spawn_blocking`. Do not write Cypher in an extractor; if a needed operation is missing, add it to `adapter_repo_graph` following the `neo4j` skill.
 - Use `adapter_cli` to parse the arguments, so that every extractor is run the same way. It only returns the `Config`, or an error, also for `--help`: `main.rs` prints, checks `kind` and `name`, builds the logger (`adapter_logging`, `Config::logging`) and sets the exit status. Open the database, with the `runID` and the `gitSha` of the `Config`, before the first request. Do not parse arguments in the extractor.
-- Log the start and the end with counts, each batch, failed pages with their url, and everything that is left out. No response bodies: cut quoted texts short, and limit lists of values, which can differ in every record.
-- A failed page does not stop the run, but the run ends with an error, also if nothing could be stored. A failed batch of several pages, two failed batches in a row, or a failed write stops it.
+- Log the start and the end with counts, each batch (with several levels: each entry of the upper one instead, with its position), failed pages with their url, and everything that is left out. No response bodies: cut quoted texts short, and limit lists of values, which can differ in every record.
+- A failed page does not stop the run, but the run ends with an error, also if nothing could be stored. A failed batch of several pages, two failed batches in a row, or a failed write stops it. With several levels, where single requests fail rather than pages: 20 failed requests in a row, or a failed write.
+- With several levels, fetch an item once per run, also if several entries name it, and check that the response is of the requested one. Keep no more than the ids and the counts in memory.
 - Records move to later pages while a run lasts: a page of known records does not mean that the paging is broken. An empty page is the end of the listing only if its `count` says so, otherwise it is a failed page.
 - Parsing functions are pure: bytes in, typed record out. Keep fetching and parsing separate.
 
