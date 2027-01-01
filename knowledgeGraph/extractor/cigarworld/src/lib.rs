@@ -1,10 +1,15 @@
 //! Extractor of the data from cigarworld.de.
 //!
 //! The German pages are read. The paginated listing of the cigars links the series, a series page
-//! its cigars and the page of its brand, and every cigar has its own page. The pages are only
-//! parsed: nothing is requested or stored yet.
+//! its cigars and the page of its brand, and every cigar has its own page. The pages are parsed,
+//! and the brands, series and cigars converted to graphs: nothing is requested or stored yet.
 
+mod convert;
 mod page;
+
+pub use convert::{
+    Conversion, NoGraph, Stamp, UnreadValue, brand_graph, cigar_graph, series_graph,
+};
 
 pub use page::{
     Aroma, Attributes, Brand, Cigar, Link, Listing, MagazineRating, Offer, PageError, Rating,

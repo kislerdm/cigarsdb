@@ -43,24 +43,41 @@ pub fn tobacco(text: &str) -> Tobacco<'_> {
 const COUNTRIES: &[&str] = &[
     "argentina",
     "brasil",
+    "brasilien",
     "brazil",
     "cameroon",
     "colombia",
     "costa rica",
     "cuba",
+    "deutschland",
     "dominican rep.",
     "dominican republic",
+    "dominikanische republik",
     "ecuador",
+    "haiti",
     "honduras",
     "indonesia",
+    "indonesien",
+    "iran",
+    "italien",
     "italy",
     "jamaica",
+    "kamerun",
+    "kanarische inseln",
+    "kolumbien",
+    "kuba",
     "mexico",
+    "mexiko",
+    "mosambik",
     "nicaragua",
     "panama",
     "paraguay",
     "peru",
+    "philippinen",
     "philippines",
+    "simbabwe",
+    "spanien",
+    "türkei",
     "u.s.",
     "u.s.a.",
     "united states",
@@ -132,7 +149,8 @@ fn name_end(text: &str, name: &str) -> Option<usize> {
                 .map(str::trim_start)?;
         }
         let (start, end) = rest.split_at_checked(word.len())?;
-        if !start.eq_ignore_ascii_case(word) {
+        // the words of the tables are in lower case, and not all of them are ASCII, e.g. "türkei"
+        if start.to_lowercase() != word {
             return None;
         }
         rest = end;
@@ -229,6 +247,42 @@ mod tests {
             };
             assert_eq!(tobacco(text), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn reads_the_german_names_of_the_countries() {
+        for text in [
+            "Brasilien",
+            "Deutschland",
+            "Dominikanische Republik",
+            "Haiti",
+            "Indonesien",
+            "Iran",
+            "Italien",
+            "Kamerun",
+            "Kanarische Inseln",
+            "Kolumbien",
+            "Kuba",
+            "Mexiko",
+            "Mosambik",
+            "Philippinen",
+            "Simbabwe",
+            "Spanien",
+            "Türkei",
+            "TÜRKEI",
+        ] {
+            let expected = Tobacco {
+                leaf_type: None,
+                countries: vec![text],
+            };
+            assert_eq!(tobacco(text), expected, "{text}");
+        }
+        let leaf = "Yamasa (Dominikanische Republik)";
+        let expected = Tobacco {
+            leaf_type: Some(leaf),
+            countries: vec!["Dominikanische Republik"],
+        };
+        assert_eq!(tobacco(leaf), expected);
     }
 
     #[test]

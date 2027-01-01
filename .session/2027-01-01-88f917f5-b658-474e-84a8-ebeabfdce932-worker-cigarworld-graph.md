@@ -1,0 +1,12 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-sonnet-5-6
+- level: 4.5
+- summary:
+  - task `cigarworld`, step done: `src/convert.rs` (`brand_graph`, `series_graph`, `cigar_graph`), tests in `tests/graph.rs`. No request to cigarworld.de was made, and the user wants none.
+  - new parser fields: `Series.short_name` (breadcrumbs, "Grand Cru") and `Attributes.manufacture_name` (image title, names Shortfiller). German countries and placeholders are in `extractor_values`.
+  - the mapping in `sources.yaml` is the orchestrator's, then the user's feedback, then the review.
+  - remaining: args `ccSeriesLimit`/`ccCigarLimit` (README `cli`); run (listing pages -> series -> cigars); CHANGELOG and README for it.
+  - run: edges start at the `Fact` of a page only, so shared series/brand nodes need nothing. Each brand, series and cigar graph is written whole, once per url per run: dedupe by the url of the record (the canonical one) over the whole run, not only by the link. Any batching of whole graphs is safe.
+  - run: log `Cigar.unread` and `Conversion.unread_values` (cut the values short).
+  - open, ask the user: magazine ratings, `Brand.teaser` next to `description`, "Auslaufartikel" as `Discontinued`, Mediumfiller. German "und" between countries is not split by `tobacco` (not seen).

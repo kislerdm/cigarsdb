@@ -2,22 +2,28 @@
 
 use crate::key;
 
-/// The texts that stand for a missing value, without punctuation.
+/// The texts that stand for a missing value, without punctuation, in English and German.
 const PLACEHOLDERS: &[&str] = &[
     "",
     "assorted",
     "blend",
+    "geheim",
+    "geheim proprietary",
     "manufacturers secret",
     "na",
+    "nein",
     "none",
     "not available",
     "not specified",
     "null",
+    "ohne",
     "other",
     "proprietary",
     "proprietary blend",
     "secret",
     "tbd",
+    "unbekannt",
+    "unbekannt geheim",
     "undisclosed",
     "unknown",
     "varies",
@@ -43,6 +49,20 @@ mod tests {
         for text in PLACEHOLDERS {
             assert!(is_placeholder(text), "{text}");
             assert!(is_placeholder(&text.to_uppercase()), "{text}");
+        }
+    }
+
+    #[test]
+    fn recognises_german_placeholders() {
+        for text in [
+            "unbekannt / geheim",
+            "Geheim - Proprietary",
+            "Unbekannt",
+            "geheim",
+            "ohne",
+            "nein",
+        ] {
+            assert!(is_placeholder(text), "{text}");
         }
     }
 

@@ -2,7 +2,7 @@
 
 use scraper::{ElementRef, Html, Selector};
 
-use super::{Link, PageError};
+use super::{Link, PageError, url};
 
 /// Elements that start a new line of a text.
 const BLOCKS: [&str; 16] = [
@@ -53,6 +53,16 @@ impl Document {
             .into_iter()
             .filter_map(|a| Some((attribute(a, "href")?, text(a))))
             .collect())
+    }
+
+    /// The name that the breadcrumbs give to the page itself, whose url is `canonical`: they end
+    /// with it. It is the name of a series without its brand, or of a cigar without its series.
+    pub(super) fn own_name(&self, canonical: &str) -> Result<Option<String>, PageError> {
+        Ok(self
+            .breadcrumbs()?
+            .pop()
+            .filter(|(href, _)| url::absolute(href) == canonical)
+            .and_then(|(_, name)| name))
     }
 
     /// The country that the breadcrumbs name: `/zigarren/<country>`.

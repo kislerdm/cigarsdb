@@ -32,6 +32,8 @@
 - Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests, stores each batch, logs failed pages and everything left out, and fails if pages were lost or nothing was stored.
 - Added the mapping of every field of cigarfinder.com and humidordb.com to the nodes and attributes of the data model to `sources.yaml`. The orchestrator adds it for every new extractor, and gets the user's feedback on it before the review.
 - Added the extractor `cigarworld` with the parsing of the German cigar listing, brand, series and cigar pages of cigarworld.de, without samplers and user reviews; the pages are not fetched or stored yet.
+- Added the conversion of a brand, series and cigar of cigarworld.de to graphs of the data model to the extractor `cigarworld`: values are stored as stated, unreadable ones are reported, and ratings and the prices of discontinued packages are left out.
+- Added the German names of the countries and the German placeholders, e.g. "Kuba" and "unbekannt / geheim", and "Haiti" and "Iran" to the library `values` of the extractors.
 
 ## 0.5.0 - 2026-11-23
 

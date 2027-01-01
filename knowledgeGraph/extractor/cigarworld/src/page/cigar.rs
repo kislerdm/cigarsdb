@@ -63,6 +63,9 @@ pub struct Attributes {
     pub brand: Option<String>,
     /// "Herstellungsart", e.g. "TAM" for made entirely by hand.
     pub manufacture: Option<String>,
+    /// Title of the image of "Herstellungsart", which spells it out and names the filler, e.g.
+    /// "Herstellungsart Totalmente a mano - (longfiller)".
+    pub manufacture_name: Option<String>,
     /// "Länge" in both units, e.g. "5.625 inches / 14.29 cm".
     pub length: Option<String>,
     /// "Format".
@@ -194,7 +197,7 @@ pub fn parse_cigar(bytes: &[u8]) -> Result<Cigar, PageError> {
         return Err(PageError::Missing("attributes of the cigar"));
     }
     let canonical = document.canonical()?;
-    let mut breadcrumbs = document.breadcrumbs()?;
+    let breadcrumbs = document.breadcrumbs()?;
 
     let brand = first(root, "a.VariantTitle-titlebrand[href]")?.and_then(|a| {
         let url = url::brand(&attribute(a, "href")?)?;
@@ -209,11 +212,7 @@ pub fn parse_cigar(bytes: &[u8]) -> Result<Cigar, PageError> {
                 .and_then(|(_, name)| name.clone()),
         })
     });
-    // the last breadcrumb is the page itself
-    let variant = breadcrumbs
-        .pop()
-        .filter(|(href, _)| url::absolute(href) == canonical)
-        .and_then(|(_, name)| name);
+    let variant = document.own_name(&canonical)?;
 
     let mut images = Vec::new();
     for image in all(root, ".variant__gallery-full img[src]")? {
@@ -267,6 +266,9 @@ fn attributes(root: ElementRef<'_>) -> Result<(Attributes, BTreeSet<String>), Pa
             continue;
         };
         let value = first_text(item, ".VariantInfo-itemValue")?;
+        if let Some(name) = first_attribute(item, "img.herstellungsart", "title")? {
+            attributes.manufacture_name.get_or_insert(name);
+        }
         match attributes.field(&label) {
             Some(field) if field.is_none() => *field = value,
             // unknown, or stated twice: only the first value is kept

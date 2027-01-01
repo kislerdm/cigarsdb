@@ -238,6 +238,7 @@ fn a_series_has_its_information_and_every_cigar_also_the_sold_out_ones() {
         url("/zigarren/dominikanische-republik/davidoff-grand-cru-01180031")
     );
     assert_eq!(series.name, "Davidoff Grand Cru");
+    assert_eq!(series.short_name, some("Grand Cru"));
     assert_eq!(series.brand, Some(link("/davidoff", "Davidoff")));
     assert_eq!(series.country, some("Dominikanische Republik"));
     let description = series.description.as_deref().unwrap();
@@ -310,6 +311,7 @@ fn a_cigar_has_every_information_of_its_page() {
             listed_since: some("21.03.2005"),
             brand: some("Davidoff"),
             manufacture: some("TAM"),
+            manufacture_name: some("Herstellungsart Totalmente a mano - (longfiller)"),
             length: some("5.625 inches / 14.29 cm"),
             format: None,
             flavoured: some("Nein"),

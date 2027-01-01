@@ -786,8 +786,11 @@ dependencies = [
 name = "extractor_cigarworld"
 version = "0.0.0"
 dependencies = [
+ "adapter_repo_graph",
+ "extractor_values",
  "scraper",
  "serde_json",
+ "tempfile",
  "thiserror",
 ]
 

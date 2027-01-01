@@ -17,6 +17,8 @@ pub struct Series {
     pub url: String,
     /// Name of the series, which starts with the name of the brand.
     pub name: String,
+    /// Name without the brand, from the breadcrumbs, as the pages of its cigars name the series.
+    pub short_name: Option<String>,
     /// The brand and its page.
     pub brand: Option<Link>,
     /// Country that the breadcrumbs name.
@@ -66,8 +68,10 @@ pub fn parse_series(bytes: &[u8]) -> Result<Series, PageError> {
         let url = url::brand(&attribute(a, "href")?)?;
         Some(titled_link(a, url))
     });
+    let canonical = document.canonical()?;
     let mut series = Series {
-        url: document.canonical()?,
+        short_name: document.own_name(&canonical)?,
+        url: canonical,
         name,
         brand,
         country: document.country()?,
