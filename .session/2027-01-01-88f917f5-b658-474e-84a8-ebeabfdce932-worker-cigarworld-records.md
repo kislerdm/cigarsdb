@@ -11,3 +11,5 @@
   - page: attributes are `VariantInfo-itemName`/`-itemValue`; values also in the JSON-LD `Product` (sku, offers, rating). A sibling link can be an alias without the ids.
   - page: offers have an old price (`altpreis`) next to the current one; user reviews carry member names; paginated reviews (`phvon`) are disallowed by `robots.txt`.
   - `master` fails 26 tests of `extractor_cigarfinder` (`tests/run.rs`) since `a6eda77f8`: `per_page` is 50, the tests expect 15.
+  - join: a cigar url holds the number of its series (`-<series>_<id>`). The sold-out cigars of the series fixture are not in the sitemap. If both pages feed one `Fact`, all its edges must be in one `Write`.
+  - series page: dimensions in cm only, no ring gauge, no tobacco; the hidden "N Bewertungen" next to stars is the number of stars, not of ratings.
