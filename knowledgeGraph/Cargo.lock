@@ -718,6 +718,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "extractor_cigarworld"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "extractor_humidordb"
 version = "0.0.0"
 dependencies = [

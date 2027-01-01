@@ -1,0 +1,13 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-sonnet-5-6
+- level: high
+- summary:
+  - task `cigarworld`, step 1 partly done: the crate `extractor/cigarworld` with `parse_sitemap` (`src/sitemap.rs`) and its tests; `main.rs` fails, as nothing is wired. No request was made.
+  - blocked: the parsing of the cigar and series pages (`src/page.rs`). The HTML parser is open in `AGENTS.md` (suggested: `scraper`), ask the user.
+  - the four HTML fixtures are committed unmodified, and not used by a test yet.
+  - remaining: parse the cigar and series pages; `detailFilters` in `sources.yaml` (class `VariantInfo` is only on cigar pages, `DetailVariant-list` only on series pages); convert; run.
+  - `sitemap_de.xml`: 5731 cigar and 1115 series urls. 347 series of 1264 cigar pages are not listed, e.g. Davidoff Grand Cru, which the cigar pages link in their breadcrumbs.
+  - page: attributes are `VariantInfo-itemName`/`-itemValue`; values also in the JSON-LD `Product` (sku, offers, rating). A sibling link can be an alias without the ids.
+  - page: offers have an old price (`altpreis`) next to the current one; user reviews carry member names; paginated reviews (`phvon`) are disallowed by `robots.txt`.
+  - `master` fails 26 tests of `extractor_cigarfinder` (`tests/run.rs`) since `a6eda77f8`: `per_page` is 50, the tests expect 15.
