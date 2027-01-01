@@ -388,29 +388,24 @@ async fn runs_no_more_than_cc_limit_requests_at_a_time() {
 }
 
 #[tokio::test]
-async fn starts_a_batch_after_the_previous_one_is_stored_and_a_second_passed() {
+async fn starts_a_batch_without_a_pause_once_the_previous_one_is_stored() {
     let harness = Harness::new();
 
     harness.run(2, catalogue(70, 1)).await.unwrap();
 
-    let delay = Event::Sleep(Duration::from_secs(1));
     assert_eq!(
         harness.events(),
         [
             Event::Fetch(1, 1),
             Event::Write(15),
-            delay.clone(),
             Event::Fetch(1, 2),
             Event::Fetch(1, 3),
             Event::Write(30),
-            delay.clone(),
             Event::Fetch(1, 4),
             Event::Fetch(1, 5),
             Event::Write(25),
-            delay.clone(),
             Event::Fetch(3, 1),
             Event::Write(1),
-            delay,
         ]
     );
 }
@@ -538,16 +533,9 @@ async fn goes_on_after_a_failed_batch_of_one_page() {
     assert_eq!(harness.stored(), [ids(1, 45), ids(3, 20)].concat());
     assert_eq!(harness.logged("page failed").len(), 1);
     assert_eq!(harness.logged("batch stored").len(), 4);
-    // it pauses after the failed one too
-    let after = harness.events().split_off(7);
-    assert_eq!(
-        after[..3],
-        [
-            Event::Fetch(1, 4),
-            Event::Sleep(Duration::from_secs(1)),
-            Event::Fetch(3, 1)
-        ]
-    );
+    // it does not pause after the failed one either
+    let after = harness.events().split_off(5);
+    assert_eq!(after[..2], [Event::Fetch(1, 4), Event::Fetch(3, 1)]);
 }
 
 #[tokio::test]

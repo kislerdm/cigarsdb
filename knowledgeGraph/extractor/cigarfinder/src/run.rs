@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use adapter_http::{Client, Method, Request, Timer};
 use adapter_logging::Logger;
@@ -21,8 +21,6 @@ use crate::report::{Report, attrs, shorten};
 const PRODUCTS_URL: &str = "https://cigarfinder.com/api/v1/products";
 /// Number of records on a page.
 const PER_PAGE: u64 = 15;
-/// The pause after every batch, not to load the server without a break.
-const BATCH_DELAY: Duration = Duration::from_secs(1);
 
 /// Why a run failed. The batches that were stored before are kept.
 #[derive(Debug, thiserror::Error)]
@@ -72,7 +70,8 @@ pub enum RunError {
 /// `cc_limit` pages. The start, the batches, everything that is left out, and the end are logged,
 /// also the reason of a failure.
 ///
-/// The `timer` tells the time of the conversion, and waits between the batches.
+/// The `timer` tells the time of the conversion. There is no pause between the batches: `cc_limit`
+/// and the retries of the client limit the load of the server.
 ///
 /// # Errors
 ///
@@ -195,7 +194,7 @@ impl Run<'_> {
         }
     }
 
-    /// Fetches the pages at the same time, stores their graphs, and pauses.
+    /// Fetches the pages at the same time, and stores their graphs.
     async fn batch(&mut self, category: u64, first: u64, last: u64) -> Result<Batch, RunError> {
         let client = self.client;
         let pages = join_all((first..=last).map(async |page| {
@@ -237,7 +236,6 @@ impl Run<'_> {
             self.logger.info("batch stored", Some(&line));
         }
 
-        self.timer.sleep(BATCH_DELAY).await;
         Ok(batch)
     }
 

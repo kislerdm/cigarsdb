@@ -100,10 +100,6 @@ _Requirements_:
 
 - Reconciliation: the merger reads the active edges of the individual Data Source, i.e. the current values of the attributes. The previous ones, e.g., the old `CigarStrength`, are connected with the edges prefixed with `had_`. The merger reconciles the values per Data Source: it picks the last value across all `Fact`s from the single Data Source for the given cigar.
 
-#### Extractor
-
-
-
 ### Data Distribution
 
 ```mermaid

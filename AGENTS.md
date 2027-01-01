@@ -90,7 +90,7 @@ A change is done only when the commands for the touched area pass. Report the re
 5. **Ask, do not assume.** Decide only what the problem at hand requires and what stays within its scope. Ask the user about everything else that the README, this file or a skill does not cover, including the open decisions below.
 6. **Minimal JavaScript.** The web UI is server-rendered HTML with htmx. Do not add JavaScript, a JS build step, npm packages or a front-end framework without the user's approval.
 7. **Cloud safety.** Never run `terraform apply`, `terraform destroy`, state-mutating terraform commands, or AWS write commands. Never read or print `.env`, state files or secrets.
-8. **Polite scraping.** Respect `robots.txt`, keep the delay between requests, identify with a generic User-Agent, and never hit live sources from tests or CI checks.
+8. **Polite scraping.** Respect `robots.txt`, send at most `ccLimit` requests at a time, let `adapter_http` do the retries and wait as long as `Retry-After` asks, identify with a generic User-Agent, and never hit live sources from tests or CI checks.
 
 ## Skills
 
