@@ -33,7 +33,7 @@ pub(crate) struct Counts {
     pub stored_brands: u64,
     pub stored_series: u64,
     pub stored_cigars: u64,
-    /// Failed requests.
+    /// Failed requests, and series that list none of their cigars.
     pub lost: u64,
     /// Pages without any attribute to store.
     pub without_attributes: u64,

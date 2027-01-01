@@ -38,7 +38,7 @@ html:
       country: Country.v # edge manufacturing
       description: Description.v # edge textInfo
       image: Image.url
-      articles: null
+      articles: null # logged if the page lists another number of them
       ratings: null
       listed_since: null
       cigars: null # links

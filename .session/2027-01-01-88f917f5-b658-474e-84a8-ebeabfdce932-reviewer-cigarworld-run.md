@@ -1,0 +1,16 @@
+- session: 88f917f5-b658-474e-84a8-ebeabfdce932
+- cost: unknown
+- model: claude-opus-5-6
+- level: 25
+- summary:
+  - reviewed the step `run` of the task `cigarworld`, c79687437. No request to cigarworld.de was made. The step does not have to be redone.
+  - fixed: a series page that states articles but lists fewer, or none, went unnoticed, and the run ended without an error. A difference is logged now, and a page that lists none of them is lost.
+  - fixed: the README of the repository said that every extractor uses `ccLimit`.
+  - added tests for rules that had none: the alias of a page read before its canonical url, failed series stop the run, a page ends the row of failures, the 20th failure within a batch, the last page of the listing, the comparison with the page before only, unread values of a page without a graph.
+  - added, by the user: the limits also work in the file of `--configPath`, and with both sources. `src/args.rs` puts spaces in their place, so that the errors of `adapter_cli` keep their line and column, and gives `adapter_cli` a temporary copy of the file (mode 600, deleted before the run); the errors name the file of the user. `adapter_cli` is unchanged.
+  - checked: both sources give the same results and errors as `adapter_cli` without the limits, in 38988 combinations of valid and invalid keys.
+  - a second extractor with configs of its own needs the same code: ask the user where to share it.
+  - limit: `adapter_http` follows redirects, and does not check their target against `robots.txt`.
+  - limit: only page 1 of the listing was ever seen. A later page that states fewer pages ends the run without an error: compare `pages` of the log with the site after the first run.
+  - open, ask the user: the extraction workflow in `.github/workflows/`.
+  - next worker: break every rule of the run on purpose once, a surviving change is a missing test.

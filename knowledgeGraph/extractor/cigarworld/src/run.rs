@@ -16,8 +16,8 @@ use tokio::task::{self, JoinError};
 
 use crate::convert::{Conversion, NoGraph, Stamp, brand_graph, cigar_graph, series_graph};
 use crate::page::{
-    Link, Listing, PageError, is_of_site, listing_url, parse_brand, parse_cigar, parse_listing,
-    parse_series,
+    Link, Listing, PageError, Series, is_of_site, listing_url, parse_brand, parse_cigar,
+    parse_listing, parse_series,
 };
 use crate::report::{Counts, PageKind, Report, attrs};
 
@@ -61,7 +61,7 @@ pub enum RunError {
     /// Pages could not be extracted, all the other ones are stored.
     #[error("{lost} page(s) could not be extracted, the other ones are stored")]
     Lost {
-        /// Number of the failed requests.
+        /// Number of the failed requests, and of the series that list none of their cigars.
         lost: u64,
     },
     /// No cigar page gives a graph, e.g. the site has changed.
@@ -207,6 +207,7 @@ impl Run<'_> {
             if let Some(record) = self.receive(url, response)
                 && self.is_new(&record.url)
             {
+                self.compare_articles(&record);
                 series.push(record);
             }
         }
@@ -248,6 +249,27 @@ impl Run<'_> {
             self.cigars(batch).await?;
         }
         Ok(())
+    }
+
+    /// Reports a series whose page does not list the number of articles that it states. Without any
+    /// of them it is lost: its cigars exist, but the page does not lead to them.
+    fn compare_articles(&mut self, series: &Series) {
+        let Some(articles) = series.articles else {
+            return;
+        };
+        let listed = series.cigars.len() + series.left_out.len();
+        if listed == 0 && articles > 0 {
+            let error = format!("no cigars, the page states {articles} article(s)");
+            self.lose(&series.url, &error);
+        } else if u64::from(articles) != listed as u64 {
+            // the missing ones, if there are any, are not known
+            let line = attrs([
+                ("url", json!(series.url)),
+                ("articles", json!(articles)),
+                ("listed", json!(listed)),
+            ]);
+            self.logger.info("article count differs", Some(&line));
+        }
     }
 
     /// Extracts and stores a batch of cigars.

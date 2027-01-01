@@ -93,6 +93,14 @@ fn series(path: &str, brand: Option<&str>, cigars: &[&str]) -> String {
     html
 }
 
+/// A series page that states the number of its articles.
+fn series_of(articles: u32, path: &str, cigars: &[&str]) -> String {
+    format!(
+        r#"{}<div class="DetailInfo-logoText"><div><b>{articles}</b> Artikel</div></div>"#,
+        series(path, None, cigars)
+    )
+}
+
 /// A cigar page with the attributes, each a label and a value.
 fn cigar_with(path: &str, name: &str, attributes: &[(&str, &str)]) -> String {
     let mut html = canonical(path);
@@ -614,6 +622,26 @@ async fn a_page_with_two_urls_is_stored_once() {
     assert_eq!(harness.logged("extraction finished")["duplicates"], 3);
 }
 
+/// The canonical url, which a later page links, is not requested after the alias.
+#[tokio::test]
+async fn a_page_that_was_read_by_its_alias_is_not_requested_again() {
+    let (series_alias, cigar_alias) = ("/zigarren/a-10001", "/zigarren/a-one-10001_1");
+    let site = Site::default()
+        .listing(1, 2, &[series_alias])
+        .listing(2, 2, &[A, B])
+        .page(series_alias, series(A, None, &[cigar_alias]))
+        .page(cigar_alias, cigar(A1))
+        .series(B, None, &[A1, B1])
+        .cigars(&[B1]);
+    let harness = Harness::new();
+
+    harness.run((5, 10), site).await.unwrap();
+
+    assert_eq!(harness.requested("series"), [series_alias, B]);
+    assert_eq!(harness.requested("cigar"), [cigar_alias, B1]);
+    assert_eq!(harness.stored(), sorted(&[A, B, A1, B1]));
+}
+
 #[tokio::test]
 async fn a_failed_page_does_not_stop_the_run_but_fails_it() {
     let unreadable = canonical(B3);
@@ -666,6 +694,68 @@ async fn the_run_stops_if_20_requests_in_a_row_get_no_page() {
         // the batch with the 20th failure is the last one
         assert_eq!(harness.requested("cigar").len(), 24);
     }
+}
+
+#[tokio::test]
+async fn failed_series_stop_the_run_as_well() {
+    let paths: Vec<String> = (10..40)
+        .map(|i| format!("/zigarren/kuba/s-110{i}"))
+        .collect();
+    let links: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut site = Site::default().listing(1, 1, &links);
+    for path in &paths {
+        site = site.serve(path, Served::Status(403));
+    }
+    let harness = Harness::new();
+
+    let error = harness.run((6, 10), site).await.unwrap_err();
+
+    assert!(matches!(error, RunError::SourceDown), "{error}");
+    assert_eq!(harness.requested("series").len(), 24);
+}
+
+/// One series, whose cigar pages are served, or fail, in this order.
+fn cigars_in_a_row(served: &[bool]) -> Site {
+    let mut site = one_series(served.len(), &Served::NoAnswer);
+    for (i, _) in served
+        .iter()
+        .enumerate()
+        .filter(|(_, is_served)| **is_served)
+    {
+        let path = format!("/zigarren/kuba/a-10001_{}", i + 1);
+        site = site.cigars(&[&path]);
+    }
+    site
+}
+
+#[tokio::test]
+async fn a_page_ends_the_row_of_the_failed_requests() {
+    let served = [vec![false; 19], vec![true], vec![false; 19]].concat();
+    let harness = Harness::new();
+
+    let error = harness
+        .run((5, 6), cigars_in_a_row(&served))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, RunError::Lost { lost: 38 }), "{error}");
+    assert_eq!(harness.requested("cigar").len(), 39);
+}
+
+/// The rest of the batch was requested at the same time: it is stored, and nothing else requested.
+#[tokio::test]
+async fn a_page_after_the_20th_failure_of_a_batch_does_not_keep_the_run_going() {
+    let served = [vec![false; 20], vec![true; 4], vec![false], vec![true; 5]].concat();
+    let harness = Harness::new();
+
+    let error = harness
+        .run((5, 25), cigars_in_a_row(&served))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, RunError::SourceDown), "{error}");
+    assert_eq!(harness.requested("cigar").len(), 25);
+    assert_eq!(harness.logged("extraction failed")["storedCigars"], 4);
 }
 
 /// A run that stops at many of these would never get behind them.
@@ -755,6 +845,48 @@ async fn the_run_stops_if_a_page_of_the_listing_links_the_series_of_the_page_bef
     assert_eq!(harness.stored(), sorted(&[A, A1]));
 }
 
+/// Series move between the pages while a run lasts: only the page right before counts.
+#[tokio::test]
+async fn a_page_of_the_listing_is_compared_with_the_page_before_only() {
+    let site = Site::default()
+        .listing(1, 4, &[A])
+        .listing(2, 4, &[B])
+        .listing(3, 4, &[A])
+        .listing(4, 4, &[A])
+        .series(A, None, &[A1])
+        .series(B, None, &[B1])
+        .cigars(&[A1, B1]);
+    let harness = Harness::new();
+
+    let error = harness.run((5, 10), site).await.unwrap_err();
+
+    assert!(
+        matches!(error, RunError::PagingIgnored { page: 4 }),
+        "{error}"
+    );
+}
+
+/// The site adds and removes series while a run lasts.
+#[tokio::test]
+async fn the_listing_ends_where_its_latest_page_says() {
+    for (stated, requested) in [([3, 2, 2], 2), ([1, 1, 1], 1), ([2, 3, 3], 3)] {
+        let site = Site::default()
+            .listing(1, stated[0], &[A])
+            .listing(2, stated[1], &[B])
+            .listing(3, stated[2], &[C])
+            .series(A, None, &[A1])
+            .series(B, None, &[B1])
+            .series(C, None, &[C1])
+            .cigars(&[A1, B1, C1]);
+        let harness = Harness::new();
+
+        harness.run((5, 10), site).await.unwrap();
+
+        assert_eq!(harness.requested("listing").len(), requested, "{stated:?}");
+        assert_eq!(harness.logged("extraction finished")["pages"], requested);
+    }
+}
+
 /// Only single cigars are left on a page: it links no series, which is not a failure of the paging.
 #[tokio::test]
 async fn pages_of_the_listing_without_series_do_not_stop_the_run() {
@@ -816,6 +948,80 @@ async fn a_page_without_anything_to_store_is_logged_and_does_not_fail_the_run() 
     assert_eq!(
         harness.logged("extraction finished")["withoutAttributes"],
         1
+    );
+}
+
+#[tokio::test]
+async fn a_series_that_does_not_list_the_number_of_articles_it_states_is_logged() {
+    let sampler = "/zigarren/sampler/a-10001_9";
+    let site = Site::default()
+        .listing(1, 1, &[A, B, C])
+        .page(A, series_of(3, A, &[A1, A2]))
+        .page(B, series_of(1, B, &[B1, B2]))
+        // a sampler is an article as well
+        .page(C, series_of(2, C, &[C1, sampler]))
+        .cigars(&[A1, A2, B1, B2, C1]);
+    let harness = Harness::new();
+
+    harness.run((5, 10), site).await.unwrap();
+
+    let lines: Vec<Json> = harness
+        .log("article count differs")
+        .iter()
+        .map(|line| line["attrs"].clone())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            json!({"url": format!("{SITE}{A}"), "articles": 3, "listed": 2}),
+            json!({"url": format!("{SITE}{B}"), "articles": 1, "listed": 2}),
+        ]
+    );
+    assert_eq!(
+        harness.logged("links left out"),
+        json!({"count": 1, "links": [sampler]})
+    );
+}
+
+/// The cigars exist, hence they are lost. What the page tells about the series is stored.
+#[tokio::test]
+async fn a_series_that_states_articles_but_lists_none_fails_the_run() {
+    let site = Site::default()
+        .listing(1, 1, &[A, B, C])
+        .page(A, series_of(8, A, &[]))
+        .page(B, series_of(0, B, &[]))
+        .series(C, None, &[C1])
+        .cigars(&[C1]);
+    let harness = Harness::new();
+
+    let error = harness.run((5, 10), site).await.unwrap_err();
+
+    assert!(matches!(error, RunError::Lost { lost: 1 }), "{error}");
+    assert_eq!(harness.failed(), [A]);
+    assert_eq!(harness.stored(), sorted(&[A, B, C, C1]));
+    assert_eq!(harness.log("article count differs"), [] as [Json; 0]);
+}
+
+/// They can tell why there is no graph.
+#[tokio::test]
+async fn the_unread_values_of_a_page_without_a_graph_are_logged() {
+    let site = Site::default()
+        .listing(1, 1, &[A])
+        .series(A, None, &[A1, A2])
+        .page(A1, cigar_with(A1, "ohne", &[("Länge", "long")]))
+        .cigars(&[A2]);
+    let harness = Harness::new();
+
+    harness.run((5, 10), site).await.unwrap();
+
+    assert_eq!(
+        harness.logged("unread values"),
+        json!({
+            "field": "attributes.length",
+            "count": 1,
+            "distinct": 1,
+            "values": {"long": 1},
+        })
     );
 }
 

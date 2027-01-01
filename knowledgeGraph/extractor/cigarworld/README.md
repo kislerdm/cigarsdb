@@ -51,7 +51,8 @@ The ones of `adapter_cli`, and two of this extractor:
 ### Failures
 
 - A page that fails does not stop the run. The run ends with an error, if a page failed, or no cigar could be stored.
-- The run stops after 20 requests in a row that give no page of the site, e.g. no answer, status 403, or the page of a firewall. Status 400, 404, 410, and a page of the site that cannot be read, end the row.
+- A series page that states a number of articles ("8 Artikel"), but lists none of them, counts as failed. Another difference between the two is only logged.
+- The run stops after 20 requests in a row that give no page of the site, e.g. no answer, status 403, or the page of a firewall. It finishes the batch first. Status 400, 404, 410, and a page of the site that cannot be read, end the row.
 - A failed write stops the run.
 - It also stops without the first page of the listing, and if a page of the listing links the same series as the page before: the paging would not work.
 
