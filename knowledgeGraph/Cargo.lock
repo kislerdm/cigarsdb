@@ -721,7 +721,10 @@ dependencies = [
 name = "extractor_humidordb"
 version = "0.0.0"
 dependencies = [
+ "adapter_repo_graph",
+ "extractor_values",
  "serde_json",
+ "tempfile",
  "thiserror",
 ]
 

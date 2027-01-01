@@ -5,6 +5,9 @@
 //! repeated one is kept. The names of the attributes that are not read are listed in `unread`,
 //! except the ones that are left out on purpose. The error messages quote nothing of a response but
 //! the start of slugs and ids.
+//!
+//! A malformed count, or attribute of a cigar that is not stored or only stands in for a missing
+//! one, does not fail what has it: it is read as absent, and its name is listed in `unread`.
 
 use std::collections::BTreeSet;
 
@@ -40,12 +43,13 @@ const SIZE_LEFT_OUT: &[&str] = &[
     "sortableRing",
     "discontinued",
 ];
-/// `userId` is the ID of a member of the site: it must never be read. The others are kept by the
-/// site for itself.
+/// `userId` is the ID of a member of the site: it must never be read. `shape` and `cigarType` are
+/// ignored by the decision of the project. The others are kept by the site for itself.
 const CIGAR_LEFT_OUT: &[&str] = &[
     "userId",
+    "shape",
+    "cigarType",
     "familyKey",
-    "familyName",
     "slug",
     "createdAt",
     "updatedAt",
@@ -114,6 +118,8 @@ pub struct Cigar {
     pub brand: Option<String>,
     /// Line, or series.
     pub line: Option<String>,
+    /// The attribute `familyName`: the name of the line, if [`Cigar::line`] is absent.
+    pub family_name: Option<String>,
     /// Name of the size.
     pub vitola: Option<String>,
     /// Wrapper tobacco.
@@ -126,17 +132,14 @@ pub struct Cigar {
     pub length_inches: Option<String>,
     /// Ring gauge.
     pub ring_gauge: Option<String>,
-    /// Shape.
-    pub shape: Option<String>,
-    /// The attribute `cigarType`, e.g. "Cellophane".
-    pub cigar_type: Option<String>,
     /// Free text description.
     pub description: Option<String>,
     /// Whether the cigar is not made anymore.
     pub discontinued: Option<bool>,
     /// Whether the site hides the cigar.
     pub hidden: Option<bool>,
-    /// Names of the attributes that are not read, e.g. `cigar.binder`.
+    /// Names of the attributes that are not read, e.g. `cigar.binder`, or of a malformed one that
+    /// does not cost the cigar, e.g. `cigar.hidden`.
     pub unread: BTreeSet<String>,
 }
 
@@ -158,7 +161,8 @@ pub enum ResponseError {
         response: &'static str,
     },
     /// An attribute that the response cannot be read without is missing or unexpected. A single
-    /// cigar is a response of its own, hence every unexpected attribute of it is one of these.
+    /// cigar is a response of its own, hence an unexpected attribute of it that is stored is one of
+    /// these.
     #[error("malformed {response}: {source}")]
     Field {
         /// What was expected.
@@ -332,17 +336,16 @@ fn read_cigar(mut fields: Object) -> Result<Cigar, FieldError> {
         id: fields.required("id", number)?,
         brand: fields.text("brand")?,
         line: fields.text("line")?,
+        family_name: fields.tolerated_text("familyName"),
         vitola: fields.text("vitola")?,
         wrapper: fields.text("wrapper")?,
         country: fields.text("country")?,
         strength: fields.text("strength")?,
         length_inches: fields.text("lengthInches")?,
         ring_gauge: fields.text("ringGauge")?,
-        shape: fields.text("shape")?,
-        cigar_type: fields.text("cigarType")?,
         description: fields.text("description")?,
         discontinued: fields.optional("discontinued", flag)?,
-        hidden: fields.optional("hidden", flag)?,
+        hidden: fields.tolerated("hidden", Value::as_bool),
         unread: BTreeSet::new(),
     };
     fields.unread("cigar.", CIGAR_LEFT_OUT, &mut cigar.unread);
@@ -426,15 +429,26 @@ impl Object {
             .filter(|text| !text.trim().is_empty()))
     }
 
-    /// Takes a count, which only tells what to expect: a malformed one does not fail the entry, but
-    /// remains as an unread attribute.
+    /// Takes a count, which only tells what to expect.
     fn count(&mut self, field: &str) -> Option<u64> {
+        self.tolerated(field, Value::as_u64)
+    }
+
+    /// Takes a text that the cigar is not lost for, and that may be absent, null, or blank.
+    fn tolerated_text(&mut self, field: &str) -> Option<String> {
+        self.tolerated(field, |value| text(value.clone()).ok())
+            .filter(|text| !text.trim().is_empty())
+    }
+
+    /// Takes an attribute that may be absent or null. A malformed one fails nothing, but remains as
+    /// an unread attribute.
+    fn tolerated<T>(&mut self, field: &str, read: impl FnOnce(&Value) -> Option<T>) -> Option<T> {
         let value = self.0.get(field)?;
-        let count = value.as_u64();
-        if count.is_some() || value.is_null() {
+        let read = read(value);
+        if read.is_some() || value.is_null() {
             self.0.remove(field);
         }
-        count
+        read
     }
 
     /// Adds the names of the attributes that were neither read nor left out on purpose.

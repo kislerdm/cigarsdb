@@ -4,9 +4,11 @@
 //! line, and a single cigar. Only the single cigar holds its own attributes: the ones of a line are
 //! the ones of one of its sizes.
 
+mod convert;
 mod id;
 mod page;
 
+pub use convert::{Conversion, NoGraph, Stamp, UnreadValue, to_graph};
 pub use id::{CigarId, CigarKind, IdError};
 pub use page::{
     Brand, BrandLines, Brands, Cigar, FieldError, Line, Problem, RecordError, ResponseError, Sizes,

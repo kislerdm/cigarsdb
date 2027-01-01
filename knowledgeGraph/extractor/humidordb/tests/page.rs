@@ -79,7 +79,7 @@ fn cigar_with(name: &str, value: Value) -> Vec<u8> {
 }
 
 /// The attributes of a cigar, without its id.
-const ATTRIBUTES: [&str; 13] = [
+const ATTRIBUTES: [&str; 12] = [
     "brand",
     "line",
     "vitola",
@@ -88,14 +88,15 @@ const ATTRIBUTES: [&str; 13] = [
     "strength",
     "lengthInches",
     "ringGauge",
-    "shape",
-    "cigarType",
     "description",
     "discontinued",
     "hidden",
+    "familyName",
 ];
 /// The ones of them that are true or false.
 const FLAGS: [&str; 2] = ["discontinued", "hidden"];
+/// The ones that are not stored, or only in place of a missing one: they must not cost the cigar.
+const TOLERATED: [&str; 2] = ["familyName", "hidden"];
 
 #[test]
 fn reads_every_brand_of_the_fixture() {
@@ -194,14 +195,13 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 4374,
             brand: text("Cigar Luxury"),
             line: text("Super Premium SP2 Full"),
+            family_name: text("Super Premium SP2 Full"),
             vitola: text("Robusto Connecticut (Cellophane)"),
             wrapper: text("Connecticut"),
             country: text("Nicaragua"),
             strength: text("Full"),
             length_inches: text("5.00"),
             ring_gauge: text("50"),
-            shape: None,
-            cigar_type: text("Cellophane"),
             description: description(CIGAR_4374, "SP2 is the full-bodied blend"),
             discontinued: Some(false),
             hidden: Some(false),
@@ -214,14 +214,13 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 4935,
             brand: text("Tatuaje"),
             line: text("Tattoo"),
+            family_name: text("Tattoo"),
             vitola: text("Caballero"),
             wrapper: text("Habano, Ecuador"),
             country: text("Nicaragua"),
             strength: text("Medium-Full"),
             length_inches: text("5.00"),
             ring_gauge: text("50"),
-            shape: None,
-            cigar_type: None,
             description: description(CIGAR_4935, "Tatuaje Tattoo is the first"),
             discontinued: Some(false),
             hidden: Some(false),
@@ -234,14 +233,13 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 5033,
             brand: text("Yaxel Ortiz"),
             line: text("El Glorioso"),
+            family_name: text("El Glorioso"),
             vitola: text("Robusto"),
             wrapper: text("Habano"),
             country: text("Nicaragua"),
             strength: None,
             length_inches: text("5.00"),
             ring_gauge: text("52"),
-            shape: None,
-            cigar_type: None,
             description: description(CIGAR_5033, "Yaxel Ortiz El Glorioso is a cigar"),
             discontinued: Some(false),
             hidden: Some(false),
@@ -254,14 +252,13 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 45085,
             brand: text("La Gloria Cubana"),
             line: text("Classic Maduro"),
+            family_name: text("Classic Maduro"),
             vitola: text("Charlemagne"),
             wrapper: text("Connecticut Broadleaf, United States of America"),
             country: text("Dominican Republic"),
             strength: text("Medium"),
             length_inches: text("7.25"),
             ring_gauge: text("54"),
-            shape: None,
-            cigar_type: None,
             description: description(CIGAR_45085, "The Classic La Gloria Cubana blend"),
             discontinued: Some(false),
             hidden: Some(false),
@@ -290,14 +287,12 @@ fn reads_missing_null_and_blank_attributes_of_a_cigar_as_absent() {
     assert_eq!(parse_cigar(&bytes(&blanks)).unwrap(), absent(7));
 }
 
-/// The fixtures have no shape, and no cigar that is hidden or discontinued.
+/// The fixtures have no cigar that is hidden or discontinued.
 #[test]
 fn reads_the_attributes_that_are_not_set_in_the_fixtures() {
-    let shape = parse_cigar(br#"{"cigar": {"id": 7, "shape": "Torpedo"}}"#).unwrap();
     let discontinued = parse_cigar(br#"{"cigar": {"id": 7, "discontinued": true}}"#).unwrap();
     let hidden = parse_cigar(br#"{"cigar": {"id": 7, "hidden": true}}"#).unwrap();
 
-    assert_eq!(shape.shape, text("Torpedo"));
     assert_eq!(
         (discontinued.discontinued, discontinued.hidden),
         (Some(true), None)
@@ -323,7 +318,10 @@ fn keeps_the_values_as_sent() {
 
 #[test]
 fn names_the_attribute_of_a_cigar_with_a_wrong_type() {
-    for name in ATTRIBUTES {
+    for name in ATTRIBUTES
+        .into_iter()
+        .filter(|name| !TOLERATED.contains(name))
+    {
         let (value, expected) = if FLAGS.contains(&name) {
             (json!("yes"), "true or false")
         } else {
@@ -336,6 +334,40 @@ fn names_the_attribute_of_a_cigar_with_a_wrong_type() {
             error.to_string(),
             format!("malformed cigar: field `{name}`: expected {expected}")
         );
+    }
+}
+
+#[test]
+fn keeps_a_cigar_with_a_malformed_attribute_that_is_not_stored_and_names_it() {
+    for name in TOLERATED {
+        let value = if FLAGS.contains(&name) {
+            json!("yes")
+        } else {
+            json!({ "name": "Tattoo" })
+        };
+
+        let cigar = parse_cigar(&cigar_with(name, value)).unwrap();
+
+        assert_eq!(cigar.unread, names(&[&format!("cigar.{name}")]), "{name}");
+        assert_eq!(cigar.vitola, text("Caballero"));
+        let read = match name {
+            "familyName" => cigar.family_name.is_some(),
+            _ => cigar.hidden.is_some(),
+        };
+        assert!(!read, "{name}: {cigar:?}");
+    }
+}
+
+/// They are ignored: neither read, nor listed as unread, whatever their value.
+#[test]
+fn ignores_the_shape_and_the_cigar_type() {
+    let expected = parse_cigar(CIGAR_4935).unwrap();
+    for name in ["shape", "cigarType"] {
+        for value in [json!("Torpedo"), json!({ "name": "Torpedo" }), Value::Null] {
+            let cigar = parse_cigar(&cigar_with(name, value)).unwrap();
+
+            assert_eq!(cigar, expected, "{name}");
+        }
     }
 }
 
