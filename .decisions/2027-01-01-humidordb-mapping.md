@@ -1,1 +1,1 @@
-humidordb: vitola, line|familyName (series), brand, strength, description, length in mm. No name, no hidden. cigarType, shape: ignored.
+humidordb: vitola, brand, line or else familyName (series), strength, lengthInches (mm), description are stored. cigarType, shape: ignored.

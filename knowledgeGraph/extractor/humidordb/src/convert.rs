@@ -25,11 +25,11 @@ pub struct Stamp {
 pub struct Conversion {
     /// The graph, with the `Fact` as the first node. It follows the data model.
     pub graph: Graph,
-    /// The values that are stated, and left out of the graph.
+    /// The values that are left out of the graph, because they cannot be read.
     pub unread_values: Vec<UnreadValue>,
 }
 
-/// A value of a cigar that is left out of its graph.
+/// A value of a cigar that cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnreadValue {
     /// Name of the attribute in the response, e.g. `lengthInches`.
@@ -47,7 +47,7 @@ pub enum NoGraph {
     /// None of the attributes can be stored.
     #[error("the cigar has no attribute to store")]
     NoAttributes {
-        /// The values that are stated nevertheless.
+        /// The values that cannot be read.
         unread_values: Vec<UnreadValue>,
     },
 }
@@ -91,13 +91,9 @@ pub fn to_graph(cigar: &Cigar, id: CigarId, stamp: &Stamp) -> Result<Conversion,
     })
 }
 
-/// An attribute of a cigar, with its name.
-type Field<'a> = (&'static str, &'a Option<String>);
-
-/// The value of the attribute, unless it is missing, or a placeholder.
-fn stated<'a>(&(name, value): &Field<'a>) -> Option<(&'static str, &'a str)> {
-    let value = value.as_deref()?;
-    (!is_placeholder(value)).then_some((name, value))
+/// The value of an attribute, unless it is missing, or a placeholder.
+fn stated(value: Option<&str>) -> Option<&str> {
+    value.filter(|value| !is_placeholder(value))
 }
 
 #[derive(Default)]
@@ -129,61 +125,48 @@ impl Builder {
         self.add(edge_type, Node::new(node_type).with("v", value.into()));
     }
 
-    fn leave_out(&mut self, field: &'static str, value: impl Into<String>) {
-        self.unread_values.push(UnreadValue {
-            field,
-            value: value.into(),
-        });
-    }
-
-    /// Reads the first of the attributes that states a value, they are given in the order of their
-    /// precedence. The values that cannot be read, or differ from the first one, are recorded.
-    fn read<'a, T: PartialEq>(
-        &mut self,
-        fields: &[Field<'a>],
-        parse: impl Fn(&'a str) -> Option<T>,
-    ) -> Option<T> {
-        let stated: Vec<_> = fields.iter().filter_map(stated).collect();
-        let (_, first) = stated.first()?;
-        let parsed = parse(first);
-        for (field, value) in stated {
-            if parsed.is_none() || parse(value) != parsed {
-                self.leave_out(field, value);
-            }
-        }
-        parsed
-    }
-
-    /// Adds the text of the attributes as sent.
-    fn add_text(&mut self, edge_type: EdgeType, node_type: NodeType, fields: &[Field]) {
-        if let Some(text) = self.read(fields, Some) {
+    /// Adds the value as sent.
+    fn add_text(&mut self, edge_type: EdgeType, node_type: NodeType, value: Option<&str>) {
+        if let Some(text) = stated(value) {
             self.add_value(edge_type, node_type, text);
         }
     }
 
+    /// Reads the number of the attribute. A value that is stated, but cannot be read, is recorded.
+    fn read<T>(
+        &mut self,
+        field: &'static str,
+        value: Option<&str>,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> Option<T> {
+        let value = stated(value)?;
+        let parsed = parse(value);
+        if parsed.is_none() {
+            self.unread_values.push(UnreadValue {
+                field,
+                value: value.to_owned(),
+            });
+        }
+        parsed
+    }
+
     /// Brand, series and description.
     fn identity(&mut self, cigar: &Cigar) {
-        self.add_text(
-            EdgeType::Id,
-            NodeType::CigarBrand,
-            &[("brand", &cigar.brand)],
-        );
-        self.add_text(
-            EdgeType::Id,
-            NodeType::CigarSeries,
-            &[("line", &cigar.line), ("familyName", &cigar.family_name)],
-        );
+        self.add_text(EdgeType::Id, NodeType::CigarBrand, cigar.brand.as_deref());
+        let series = stated(cigar.line.as_deref()).or(cigar.family_name.as_deref());
+        self.add_text(EdgeType::Id, NodeType::CigarSeries, series);
         self.add_text(
             EdgeType::TextInfo,
             NodeType::Description,
-            &[("description", &cigar.description)],
+            cigar.description.as_deref(),
         );
     }
 
     /// Ring gauge, length and vitola.
     fn shape(&mut self, cigar: &Cigar) {
         let ring = self.read(
-            &[("ringGauge", &cigar.ring_gauge)],
+            "ringGauge",
+            cigar.ring_gauge.as_deref(),
             extractor_values::ring_gauge,
         );
         if let Some(ring) = ring {
@@ -193,7 +176,7 @@ impl Builder {
             );
         }
 
-        let millimetres = self.read(&[("lengthInches", &cigar.length_inches)], |length| {
+        let millimetres = self.read("lengthInches", cigar.length_inches.as_deref(), |length| {
             extractor_values::millimetres(length, extractor_values::INCH)
         });
         if let Some(millimetres) = millimetres {
@@ -203,11 +186,7 @@ impl Builder {
             );
         }
 
-        self.add_text(
-            EdgeType::Shape,
-            NodeType::Vitola,
-            &[("vitola", &cigar.vitola)],
-        );
+        self.add_text(EdgeType::Shape, NodeType::Vitola, cigar.vitola.as_deref());
     }
 
     /// The country where the cigar is made, and whether it still is.
@@ -215,7 +194,7 @@ impl Builder {
         self.add_text(
             EdgeType::Manufacturing,
             NodeType::Country,
-            &[("country", &cigar.country)],
+            cigar.country.as_deref(),
         );
         if cigar.discontinued == Some(true) {
             self.add(EdgeType::Manufacturing, Node::new(NodeType::Discontinued));
@@ -223,13 +202,10 @@ impl Builder {
     }
 
     fn wrapper(&mut self, cigar: &Cigar) {
-        let Some(text) = self.read(&[("wrapper", &cigar.wrapper)], Some) else {
-            return;
-        };
         let Tobacco {
             leaf_type,
             countries,
-        } = extractor_values::tobacco(text);
+        } = extractor_values::tobacco(cigar.wrapper.as_deref().unwrap_or_default());
         if let Some(leaf_type) = leaf_type {
             self.add_value(EdgeType::Wrapper, NodeType::CigarTobaccoLeafType, leaf_type);
         }
@@ -242,7 +218,7 @@ impl Builder {
         self.add_text(
             EdgeType::Experience,
             NodeType::CigarStrength,
-            &[("strength", &cigar.strength)],
+            cigar.strength.as_deref(),
         );
     }
 }

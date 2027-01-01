@@ -95,8 +95,6 @@ const ATTRIBUTES: [&str; 12] = [
 ];
 /// The ones of them that are true or false.
 const FLAGS: [&str; 2] = ["discontinued", "hidden"];
-/// The ones that are not stored, or only in place of a missing one: they must not cost the cigar.
-const TOLERATED: [&str; 2] = ["familyName", "hidden"];
 
 #[test]
 fn reads_every_brand_of_the_fixture() {
@@ -195,7 +193,7 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 4374,
             brand: text("Cigar Luxury"),
             line: text("Super Premium SP2 Full"),
-            family_name: text("Super Premium SP2 Full"),
+            family_name: None,
             vitola: text("Robusto Connecticut (Cellophane)"),
             wrapper: text("Connecticut"),
             country: text("Nicaragua"),
@@ -214,7 +212,7 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 4935,
             brand: text("Tatuaje"),
             line: text("Tattoo"),
-            family_name: text("Tattoo"),
+            family_name: None,
             vitola: text("Caballero"),
             wrapper: text("Habano, Ecuador"),
             country: text("Nicaragua"),
@@ -233,7 +231,7 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 5033,
             brand: text("Yaxel Ortiz"),
             line: text("El Glorioso"),
-            family_name: text("El Glorioso"),
+            family_name: None,
             vitola: text("Robusto"),
             wrapper: text("Habano"),
             country: text("Nicaragua"),
@@ -252,7 +250,7 @@ fn reads_every_cigar_of_the_fixtures() {
             id: 45085,
             brand: text("La Gloria Cubana"),
             line: text("Classic Maduro"),
-            family_name: text("Classic Maduro"),
+            family_name: None,
             vitola: text("Charlemagne"),
             wrapper: text("Connecticut Broadleaf, United States of America"),
             country: text("Dominican Republic"),
@@ -318,10 +316,8 @@ fn keeps_the_values_as_sent() {
 
 #[test]
 fn names_the_attribute_of_a_cigar_with_a_wrong_type() {
-    for name in ATTRIBUTES
-        .into_iter()
-        .filter(|name| !TOLERATED.contains(name))
-    {
+    // `familyName` is only read without a line, see below
+    for name in ATTRIBUTES.into_iter().filter(|&name| name != "familyName") {
         let (value, expected) = if FLAGS.contains(&name) {
             (json!("yes"), "true or false")
         } else {
@@ -337,24 +333,64 @@ fn names_the_attribute_of_a_cigar_with_a_wrong_type() {
     }
 }
 
+/// It decides whether the cigar may be stored: it is not guessed.
 #[test]
-fn keeps_a_cigar_with_a_malformed_attribute_that_is_not_stored_and_names_it() {
-    for name in TOLERATED {
-        let value = if FLAGS.contains(&name) {
-            json!("yes")
-        } else {
-            json!({ "name": "Tattoo" })
-        };
+fn fails_a_cigar_with_a_hidden_that_is_neither_true_nor_false() {
+    for value in [
+        json!(1),
+        json!(0),
+        json!("true"),
+        json!("false"),
+        json!(""),
+        json!([true]),
+        json!({}),
+    ] {
+        let error = parse_cigar(&cigar_with("hidden", value.clone())).unwrap_err();
 
-        let cigar = parse_cigar(&cigar_with(name, value)).unwrap();
+        assert_eq!(
+            error.to_string(),
+            "malformed cigar: field `hidden`: expected true or false",
+            "{value}"
+        );
+    }
+}
 
-        assert_eq!(cigar.unread, names(&[&format!("cigar.{name}")]), "{name}");
-        assert_eq!(cigar.vitola, text("Caballero"));
-        let read = match name {
-            "familyName" => cigar.family_name.is_some(),
-            _ => cigar.hidden.is_some(),
-        };
-        assert!(!read, "{name}: {cigar:?}");
+/// It only stands in for a missing line: next to a line it is not looked at, whatever its value.
+#[test]
+fn ignores_the_family_name_next_to_a_line() {
+    let expected = parse_cigar(CIGAR_4935).unwrap();
+    for value in [
+        json!("Tattoo Series"),
+        json!({ "name": "Tattoo" }),
+        Value::Null,
+    ] {
+        let cigar = parse_cigar(&cigar_with("familyName", value)).unwrap();
+
+        assert_eq!(cigar, expected);
+    }
+}
+
+#[test]
+fn reads_the_family_name_without_a_line() {
+    for line in [Value::Null, json!("  "), json!("N/A")] {
+        let mut response = raw(CIGAR_4935);
+        response["cigar"]["line"] = line.clone();
+
+        let cigar = parse_cigar(&bytes(&response)).unwrap();
+
+        assert_eq!(cigar.family_name, text("Tattoo"), "{line}");
+        assert!(cigar.unread.is_empty(), "{:?}", cigar.unread);
+
+        // it is the series then: without it the stored one would be marked as deleted
+        response["cigar"]["familyName"] = json!({ "name": "Tattoo" });
+
+        let error = parse_cigar(&bytes(&response)).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "malformed cigar: field `familyName`: expected a text or a number",
+            "{line}"
+        );
     }
 }
 
@@ -402,10 +438,19 @@ fn fails_a_cigar_without_a_usable_id() {
 #[test]
 fn never_reads_the_member_id() {
     for value in [json!("member-7f3a"), json!({ "name": "member-7f3a" })] {
-        let cigar = parse_cigar(&cigar_with("userId", value)).unwrap();
+        let mut response = raw(CIGAR_4935);
+        response["cigar"]["userId"] = value;
+
+        let cigar = parse_cigar(&bytes(&response)).unwrap();
 
         assert!(cigar.unread.is_empty(), "{:?}", cigar.unread);
         assert!(!format!("{cigar:?}").contains("member-"), "{cigar:?}");
+
+        response["cigar"]["hidden"] = json!(1);
+
+        let error = parse_cigar(&bytes(&response)).unwrap_err();
+
+        assert!(!format!("{error} {error:?}").contains("member-"), "{error}");
     }
 }
 

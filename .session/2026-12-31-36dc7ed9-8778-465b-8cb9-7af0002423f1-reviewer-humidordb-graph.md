@@ -1,0 +1,16 @@
+- session: 36dc7ed9-8778-465b-8cb9-7af0002423f1
+- cost: unknown
+- model: claude-opus-5-6
+- level: xhigh
+- summary:
+  - reviewed step 2 of the task `humidordb`, commit 5fd0466ac. No request to humidordb.com was made, the fixtures are unchanged. The step does not have to be redone.
+  - fixed: a `hidden` that is neither true nor false stored the cigar. It fails now with an error that names the attribute; missing or null is not hidden.
+  - fixed: a malformed `familyName` without a `line` stored the cigar without its series, and `Write` would have marked the stored one as deleted. It fails the cigar now. Next to a `line`, `familyName` is not looked at.
+  - removed: the report of a `familyName` that differs from the `line`. `unread_values` has only lengths and ring gauges that cannot be read.
+  - replaces the summary of `worker-humidordb-graph` on `familyName` and `hidden`: neither is listed in `Cigar.unread` anymore.
+  - every rule of the mapping was broken on purpose once: a test fails for each of them.
+  - step 3: `parse_cigar` fails a hidden cigar with another malformed attribute as malformed, before `to_graph` can tell that it is hidden. It is not stored in both cases.
+  - step 3: a cigar that gets hidden, or disappears, after it was stored keeps its `Fact` and its active edges: `Write` cannot remove it.
+  - step 3, suggestion: `NoGraph::Hidden` is an expected result, not a failed cigar; log it and `NoGraph::NoAttributes` as counts.
+  - open, for the orchestrator: `Stamp`, `Conversion`, `UnreadValue` and `Builder::add` are the same in `cigarfinder` and `humidordb`. Sharing them needs a place that may depend on `adapter_repo_graph`, which `extractor_values` may not.
+  - open: `extractor_values::ring_gauge` has no upper limit, unlike the length: 9999 is stored.

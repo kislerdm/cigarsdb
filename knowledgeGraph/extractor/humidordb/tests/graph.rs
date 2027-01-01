@@ -261,7 +261,8 @@ fn keeps_every_text_as_sent() {
     let cigar = Cigar {
         brand: text(" Tatuaje  Cigars "),
         line: text("Tattoo Box-Pressed 5x50"),
-        vitola: text("Nicaraguan Maduro"),
+        vitola: text(" Nicaraguan  Maduro "),
+        wrapper: text(" Habano,  Ecuador "),
         strength: text("medium - FULL"),
         country: text("Nicaragua, Honduras"),
         description: text("Flavored.\nMade in Cuba. "),
@@ -277,8 +278,10 @@ fn keeps_every_text_as_sent() {
             "id CigarBrand v= Tatuaje  Cigars ",
             "id CigarSeries v=Tattoo Box-Pressed 5x50",
             "manufacturing Country v=Nicaragua, Honduras",
-            "shape Vitola v=Nicaraguan Maduro",
+            "shape Vitola v= Nicaraguan  Maduro ",
             "textInfo Description",
+            "wrapper CigarTobaccoLeafType v= Habano,  Ecuador ",
+            "wrapper Country v=Ecuador",
         ])
     );
     assert_eq!(description(&graph), "Flavored.\nMade in Cuba. ");
@@ -301,13 +304,13 @@ fn takes_the_family_name_if_there_is_no_line() {
     for line in MISSING {
         let cigar = Cigar {
             line: owned(line),
-            family_name: text("Tattoo"),
+            family_name: text(" Tattoo  Series"),
             ..cigar()
         };
 
         assert_eq!(
             ends(&cigar, "CigarSeries"),
-            ["id CigarSeries v=Tattoo"],
+            ["id CigarSeries v= Tattoo  Series"],
             "{line:?}"
         );
         assert_eq!(convert(&cigar).unread_values, [], "{line:?}");
@@ -315,7 +318,7 @@ fn takes_the_family_name_if_there_is_no_line() {
 }
 
 #[test]
-fn prefers_the_line_and_reports_another_family_name() {
+fn prefers_the_line_to_the_family_name() {
     let cigar = Cigar {
         line: text("Tattoo"),
         family_name: text("Tattoo Series"),
@@ -323,10 +326,7 @@ fn prefers_the_line_and_reports_another_family_name() {
     };
 
     assert_eq!(ends(&cigar, "CigarSeries"), ["id CigarSeries v=Tattoo"]);
-    assert_eq!(
-        convert(&cigar).unread_values,
-        [unread("familyName", "Tattoo Series")]
-    );
+    assert_eq!(convert(&cigar).unread_values, []);
 }
 
 #[test]
@@ -478,7 +478,13 @@ fn reads_the_length_in_inches_and_the_ring_gauge() {
 
 #[test]
 fn reports_a_length_and_a_ring_gauge_that_cannot_be_read() {
-    for (length, ring) in [("5 1/2", "52.5"), ("0.00", "0"), ("127", "50-52")] {
+    for (length, ring) in [
+        ("5 1/2", "52.5"),
+        ("0.00", "0"),
+        ("127", "50-52"),
+        ("-5.00", "-50"),
+        ("1e+300", "18446744073709551615"),
+    ] {
         let cigar = Cigar {
             length_inches: text(length),
             ring_gauge: text(ring),

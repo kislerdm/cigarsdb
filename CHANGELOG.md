@@ -27,7 +27,7 @@
 - Added the `Config` to the adapter `cli`: the arguments of the command line, `config` and `configPath`, with the new required `gitSha`, and the new optional `ccLimit`, `dbPath`, `runID`, `logLevel` and `logPath`, and early errors that name the source and the argument, also for an argument that is set in more than one source.
 - Added the library `values` of the extractors with the conversions that several of them need: placeholders, the leaf type and countries of a tobacco text, the length in millimetres and the ring gauge. They moved from the extractor `cigarfinder`, which behaves as before.
 - Added the extractor `humidordb` with the reading of the brands, lines, sizes and single cigars of the humidordb.com API: a malformed entry is reported without failing the response, and the member IDs are not read. It does not run yet.
-- Added the conversion of a single cigar of the humidordb.com API to a graph of the data model to the extractor `humidordb`: values are stored as sent, hidden cigars are not stored, unreadable values are reported, the cigar type and shape are ignored, and a malformed `familyName` or `hidden` does not cost the cigar.
+- Added the conversion of a single cigar of the humidordb.com API to a graph of the data model to the extractor `humidordb`: values are stored as sent, hidden cigars are not stored, unreadable values are reported, the cigar type and shape are ignored, `familyName` is the series only without a `line`, and a cigar with a malformed `hidden` fails.
 - Added the run of the extractor `cigarfinder`: it pages the cigar categories 1 and 3 in batches of `ccLimit` concurrent requests, stores each batch, logs failed pages and everything left out, and fails if pages were lost or nothing was stored.
 
 ## 0.5.0 - 2026-11-23
