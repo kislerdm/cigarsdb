@@ -224,12 +224,9 @@ impl Run<'_> {
             task::spawn_blocking(move || repository.write(&graphs)).await??;
         }
         self.report.stored += stored;
-        if let Some(count) = batch.count {
+        if batch.count.is_some() {
             let line = attrs([
-                ("category", json!(category)),
-                ("firstPage", json!(first)),
-                ("lastPage", json!(last)),
-                ("count", json!(count)),
+                ("page", json!(first)),
                 ("records", json!(batch.records)),
                 ("stored", json!(stored)),
             ]);

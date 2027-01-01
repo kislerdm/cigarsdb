@@ -951,9 +951,9 @@ async fn logs_the_start_the_batches_and_the_end() {
     assert_eq!(
         harness.logged("batch stored"),
         [
-            json!({"category": 1, "firstPage": 1, "lastPage": 1, "count": 20, "records": 15, "stored": 15}),
-            json!({"category": 1, "firstPage": 2, "lastPage": 2, "count": 20, "records": 5, "stored": 5}),
-            json!({"category": 3, "firstPage": 1, "lastPage": 1, "count": 1, "records": 1, "stored": 1}),
+            json!({"page": 1, "records": 15, "stored": 15}),
+            json!({"page": 2, "records": 5, "stored": 5}),
+            json!({"page": 1, "records": 1, "stored": 1}),
         ]
     );
     let end = harness.line("extraction finished");
