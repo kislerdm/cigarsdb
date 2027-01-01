@@ -20,7 +20,7 @@ use crate::report::{Report, attrs, shorten};
 /// The listing of the products.
 const PRODUCTS_URL: &str = "https://cigarfinder.com/api/v1/products";
 /// Number of records on a page.
-const PER_PAGE: u64 = 15;
+const PER_PAGE: u64 = 50;
 
 /// Why a run failed. The batches that were stored before are kept.
 #[derive(Debug, thiserror::Error)]
