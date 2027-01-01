@@ -713,8 +713,9 @@ async fn logs_the_malformed_entries_of_a_response_once_and_counts_them_as_lost()
         ]
     );
     assert!(harness.log_text().lines().all(|line| line.len() < 4_000));
-    // the malformed lines are not a difference to the count of the brand
+    // the malformed entries are not a difference to the counts
     assert_eq!(harness.logged("brand count differs"), [] as [Json; 0]);
+    assert_eq!(harness.logged("size count differs"), [] as [Json; 0]);
     assert_eq!(harness.line("brand done")["lost"], 31);
 }
 
@@ -865,6 +866,74 @@ async fn stops_after_20_failed_brands_or_sizes() {
     assert_eq!(harness.requests().len(), 2 + 24);
 }
 
+/// The first pages of a firewall, or of a site that is being repaired.
+#[tokio::test]
+async fn stops_if_the_source_blocks_the_requests() {
+    for (status, body) in [
+        (403, "<html>blocked</html>"),
+        (200, "<html>blocked</html>"),
+        (200, "\"blocked\""),
+    ] {
+        let harness = Harness::new();
+        let server = serve_but(vec![("a", singles(1..=100))], move |path| {
+            let number: u64 = path.strip_prefix("user-submitted-cigars/")?.parse().ok()?;
+            (number > 10).then(|| (status, body.to_owned()))
+        });
+
+        let error = harness.run(10, server).await.unwrap_err();
+
+        assert!(matches!(error, RunError::SourceDown), "{body}: {error}");
+        assert_eq!(harness.requests().len(), 2 + 30);
+        assert_eq!(harness.stored(), cigars(1..=10));
+    }
+}
+
+/// A healthy source can lack many cigars one after another, e.g. of a brand that is deleted. The
+/// run would stop at them every time, and never reach the brands behind them.
+#[tokio::test]
+async fn goes_on_after_any_number_of_answers_without_a_cigar() {
+    let mut malformed = cigar_json(0);
+    malformed["cigar"]["strength"] = json!([]);
+    for (status, body, reason) in [
+        (400, String::new(), "status 400"),
+        (404, String::new(), "status 404"),
+        (410, String::new(), "status 410"),
+        (200, malformed.to_string(), "`strength`"),
+        (200, json!({"error": "deleted"}).to_string(), "`cigar`"),
+        (200, cigar_json(1000).to_string(), "of the cigar 1000"),
+    ] {
+        let harness = Harness::new();
+        let catalogue = vec![("a", singles(1..=45)), ("b", singles([100]))];
+        let server = serve_but(catalogue, move |path| {
+            let number: u64 = path.strip_prefix("user-submitted-cigars/")?.parse().ok()?;
+            (3..=42).contains(&number).then(|| (status, body.clone()))
+        });
+
+        let error = harness.run(4, server).await.unwrap_err();
+
+        assert!(matches!(error, RunError::Lost { lost: 40 }), "{error}");
+        assert_eq!(harness.stored(), cigars([1, 2, 43, 44, 45, 100]));
+        let lines = harness.logged("request failed");
+        assert_eq!(lines.len(), 40);
+        assert!(lines[0]["error"].as_str().unwrap().contains(reason));
+    }
+}
+
+#[tokio::test]
+async fn counts_the_failures_in_a_row_from_the_last_answer() {
+    let harness = Harness::new();
+    let server = serve_but(vec![("a", singles(1..=40))], |path| {
+        let number: u64 = path.strip_prefix("user-submitted-cigars/")?.parse().ok()?;
+        let status = if number == 20 { 404 } else { 500 };
+        (number < 40).then(|| (status, String::new()))
+    });
+
+    let error = harness.run(4, server).await.unwrap_err();
+
+    assert!(matches!(error, RunError::Lost { lost: 39 }), "{error}");
+    assert_eq!(harness.stored(), cigars([40]));
+}
+
 #[tokio::test]
 async fn stops_after_a_write_error() {
     let full_disk = || WriteError::Storage {
@@ -935,10 +1004,14 @@ async fn fails_if_nothing_is_stored() {
         response["cigar"]["hidden"] = json!(true);
         Some(ok(response.to_string()))
     });
+    let malformed = serve_but(small(), |path| {
+        path.starts_with("user-submitted-cigars/")
+            .then(|| ok(json!({"data": {}}).to_string()))
+    });
     let no_brands: Server = Box::new(|_| ok(json!({"brands": []}).to_string()));
     let no_lines = serve(vec![("a", vec![])]);
 
-    for server in [hidden, no_brands, no_lines] {
+    for server in [hidden, malformed, no_brands, no_lines] {
         let harness = Harness::new();
 
         let error = harness.run(2, server).await.unwrap_err();
@@ -984,6 +1057,42 @@ async fn logs_a_brand_whose_count_differs_from_its_lines() {
         harness.logged("brand count differs"),
         [json!({"brand": "tatuaje", "count": 5, "lines": 2})]
     );
+}
+
+/// The site lists the brand with lines, hence they are lost.
+#[tokio::test]
+async fn loses_a_brand_without_the_lines_of_its_count() {
+    let harness = Harness::new();
+    let server = serve_but(small(), |path| {
+        (path == "brands/tatuaje").then(|| ok(json!({"brand": {"families": []}}).to_string()))
+    });
+
+    let error = harness.run(2, server).await.unwrap_err();
+
+    assert!(matches!(error, RunError::Lost { lost: 1 }), "{error}");
+    assert_eq!(harness.stored(), cigars([30]));
+    assert_eq!(harness.failed(), ["brands/tatuaje"]);
+    assert_reason(&harness, "no lines, `count` is 2");
+    assert_eq!(harness.logged("brand count differs"), [] as [Json; 0]);
+}
+
+#[tokio::test]
+async fn logs_a_line_whose_size_count_differs_from_its_sizes() {
+    for listed in [10..12, 10..14] {
+        let harness = Harness::new();
+        let body = sizes_body(&added(listed.clone()));
+        let server = serve_but(small(), move |path| {
+            (path == sizes(10)).then(|| ok(body.clone()))
+        });
+
+        harness.run(2, server).await.unwrap();
+
+        let url = format!("{API}{}", sizes(10));
+        assert_eq!(
+            harness.logged("size count differs"),
+            [json!({"url": url, "sizeCount": 3, "sizes": listed.count()})]
+        );
+    }
 }
 
 #[tokio::test]
@@ -1054,7 +1163,12 @@ async fn reports_the_unread_attributes_and_values_at_the_end() {
         );
         attributes.insert(
             "lengthInches".to_owned(),
-            json!("long ".to_owned() + &number.to_string()),
+            // the most frequent one is the last one in the order of the texts
+            json!(if number > 120 {
+                "very long".to_owned()
+            } else {
+                "long ".to_owned() + &number.to_string()
+            }),
         );
         for (name, value) in attributes {
             response["cigar"][name.as_str()] = value;
@@ -1067,8 +1181,9 @@ async fn reports_the_unread_attributes_and_values_at_the_end() {
     let values = harness.logged("unread values");
     assert_eq!(values.len(), 2);
     assert_eq!(values[0]["field"], "lengthInches");
-    assert_eq!(values[0]["distinct"], 150);
+    assert_eq!(values[0]["distinct"], 121);
     assert_eq!(values[0]["values"].as_object().unwrap().len(), 100);
+    assert_eq!(values[0]["values"]["very long"], 30);
     assert_eq!(values[1]["field"], "ringGauge");
     assert_eq!(values[1]["count"], 150);
     // the ones that differ are the same once they are cut
@@ -1078,6 +1193,28 @@ async fn reports_the_unread_attributes_and_values_at_the_end() {
     assert_eq!(attributes["distinct"], 2);
     assert_eq!(attributes["names"]["cigar.binder"], 150);
     assert!(harness.log_text().lines().all(|line| line.len() < 30_000));
+    assert!(!harness.log_text().contains("secret"));
+}
+
+#[tokio::test]
+async fn reports_the_unread_attributes_of_every_response() {
+    let harness = Harness::new();
+    let server = serve(small());
+    let server: Server = Box::new(move |path| {
+        let (status, body) = server(path);
+        let mut response = json_of(body.as_bytes());
+        let level = path.split('/').next().unwrap();
+        response[format!("new {level}")] = json!("secret");
+        (status, response.to_string())
+    });
+
+    harness.run(2, server).await.unwrap();
+
+    // the list and the two brands, the sizes of one line, and the cigars
+    assert_eq!(
+        harness.line("unread attributes")["names"],
+        json!({"new brands": 3, "new cigars": 1, "new user-submitted-cigars": 5})
+    );
     assert!(!harness.log_text().contains("secret"));
 }
 
