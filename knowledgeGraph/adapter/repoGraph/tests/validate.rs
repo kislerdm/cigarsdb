@@ -344,6 +344,43 @@ fn rejects_combination_not_in_the_data_model() {
     );
 }
 
+/// `CigarBrandFamily-[:sub]->CigarBrandGroup-[:sub]->CigarBrand` has no other direction, and no
+/// shortcut.
+#[test]
+fn rejects_a_wrong_hierarchy_of_the_brands() {
+    use NodeType::{CigarBrand, CigarBrandFamily, CigarBrandGroup, Fact};
+    for (from, to) in [
+        (CigarBrand, CigarBrandGroup),
+        (CigarBrandGroup, CigarBrandFamily),
+        (CigarBrandFamily, CigarBrand),
+        (CigarBrandGroup, CigarBrandGroup),
+        (Fact, CigarBrandGroup),
+    ] {
+        let mut graph = valid_graph();
+        let [start, end] = [from, to].map(|node_type| {
+            let node = match node_type {
+                Fact => fact(),
+                _ => Node::new(node_type).with("v", "Oliva"),
+            };
+            graph.add_node(node)
+        });
+        graph.add_edge(EdgeType::Sub, start, end);
+        assert_eq!(
+            validate(&[graph]),
+            Err(ValidationError::Edge {
+                graph: 0,
+                edge: 1,
+                edge_type: "sub".to_owned(),
+                reason: EdgeError::NotInDataModel {
+                    from,
+                    edge_type: EdgeType::Sub,
+                    to,
+                },
+            })
+        );
+    }
+}
+
 fn price() -> Node {
     Node::new(NodeType::Price)
         .with("v", 12.5)

@@ -448,6 +448,12 @@ Nodes:
   # cigar's brand, e.g., Montecristo
   CigarBrand:
     v: string
+  # group of the cigar brands of one name, e.g., Rocky Patel for "Rocky Patel Cigars", and "Rocky Patel Decade"
+  CigarBrandGroup:
+    v: string
+  # owner of the brand groups, top level of the brands' hierarchy, e.g., Oliva for the groups Oliva, and Nub
+  CigarBrandFamily:
+    v: string
   # manufacture factory, e.g., AJ Fernandez factory
   CigarManufacturer:
     v: string
@@ -556,6 +562,8 @@ Edges:
   - Fact-[:id]->CigarName
   - Fact-[:id]->CigarSeries
   - Fact-[:id]->CigarBrand
+  - Fact-[:id]->CigarBrandGroup
+  - Fact-[:id]->CigarBrandFamily
   - Fact-[:id]->BeverageBrand
   - Fact-[:id]->BeverageName
   - Fact-[:id]->FoodBrand
@@ -611,6 +619,8 @@ Edges:
   - Review-[:reviews]->CigarSeries
   - Review-[:reviews]->BeverageName
   - Review-[:reviews]->BeverageBrand
+  - CigarBrandFamily-[:sub]->CigarBrandGroup
+  - CigarBrandGroup-[:sub]->CigarBrand
 ```
 
 - Every node is identified by two separate criteria: its label, i.e. the node's type, and the attribute `idf`, which is required except for the types without key values. The `idf` does not contain the label, so that a label can be renamed without updating any stored `idf`. The nodes with the same type and `idf` are merged into one. The nodes of different types can have the same `idf`, e.g., `CigarName` and `Vitola` "Toro", and stay different nodes.
@@ -631,6 +641,10 @@ Edges:
   - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The `Fact` is connected to the current price with `price`, and to the previous ones with `had_price`: a query of the price history reads both. The latest `lastCheckedAt` marks the current price, unless the `Fact` has no edge `price`: then it has no current price.
   - `url` of a `Fact` is unique per item: if a page describes several cigars, or has several reviews, the extractor adds a `#fragment` to the `url`.
   - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review`, `Description` and `Price` is connected to exactly one `Fact`.
+- The hierarchy of the cigar brands is `CigarBrandFamily-[:sub]->CigarBrandGroup-[:sub]->CigarBrand`:
+  - `CigarBrandFamily` is created only if a `Fact` backs it, e.g., the website of the brands' owner. The `Fact` is connected to the family, and not to its groups.
+  - `CigarBrandGroup` is backed by the user's decision: the `url` of its `Fact` points to the decision's file in `.decisions/`. No other `Fact` is connected to a group. A group can have no family.
+  - The `Fact` of a product is connected to its `CigarBrand` only, and not to the group, or the family.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
 - The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.

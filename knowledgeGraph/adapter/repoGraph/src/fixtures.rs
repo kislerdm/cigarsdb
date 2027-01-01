@@ -1,7 +1,9 @@
 //! Valid graphs for the unit tests.
 
+#![allow(clippy::unwrap_used)]
+
 use crate::graph::{Graph, Node, Value};
-use crate::model::{EdgeType, NodeType, PropertyType, has_weight};
+use crate::model::{EDGES, EdgeType, NodeType, PropertyType, has_weight};
 
 pub(crate) const URL: &str = "https://example.com/cigars#1";
 
@@ -70,7 +72,8 @@ pub(crate) fn variants(node_type: NodeType) -> Vec<(&'static str, Node)> {
 }
 
 /// The smallest valid graph with the edge as the last one, and the expected `idf` values. The edge
-/// has a weight if the data model defines one.
+/// has a weight if the data model defines one. A `Fact` is connected to the start node if it is not
+/// the `Fact` itself.
 pub(crate) fn graph(
     from: NodeType,
     edge_type: EdgeType,
@@ -88,7 +91,11 @@ pub(crate) fn graph(
         fact
     } else {
         let start = add(&mut graph, from);
-        graph.add_edge(EdgeType::TextInfo, fact, start);
+        let (_, to_start, _) = EDGES
+            .iter()
+            .find(|(first, _, ends)| *first == NodeType::Fact && ends.contains(&from))
+            .unwrap();
+        graph.add_edge(*to_start, fact, start);
         start
     };
     let end = add(&mut graph, to);
