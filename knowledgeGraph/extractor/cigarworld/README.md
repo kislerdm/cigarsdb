@@ -37,8 +37,9 @@ The ones of `adapter_cli`, and two of this extractor:
 | `ccSeriesLimit` | series pages, and brand pages | 5 |
 | `ccCigarLimit` | cigar pages. Also the max number of graphs of a write | 10 |
 
-- They are keys of the JSON of `--config` only, whole numbers of at least 1: not flags of the command line, and not keys of the file of `configPath`, which are both rejected. `--help` does not list them.
-- The extractor takes them out of the JSON, and `adapter_cli` reads the rest.
+- They are keys of the JSON of `--config`, or of the file of `--configPath`, whole numbers of at least 1. They are not flags of the command line, and `--help` does not list them.
+- As every argument, a limit is set in one source only: one in both `--config` and the file is an error.
+- The extractor takes them out, and `adapter_cli` reads the rest. The file is never changed: if it has a limit, or is a pipe, `adapter_cli` reads a temporary copy, which only the user can read, and which is deleted before the run starts.
 - `ccLimit` is not used: `adapter_cli` accepts it, and it has no effect.
 
 ### Storage

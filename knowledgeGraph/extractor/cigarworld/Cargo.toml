@@ -20,11 +20,12 @@ extractor_values.workspace = true
 futures-util.workspace = true
 scraper.workspace = true
 serde.workspace = true
-# `raw_value` keeps the values of `--config` as written
+# `raw_value` tells where the values of a config are in its text
 serde_json = { workspace = true, features = ["raw_value"] }
+# a copy of the file of `--configPath` that only the user can read
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
-tempfile.workspace = true

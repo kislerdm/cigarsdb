@@ -9,7 +9,7 @@ use adapter_cli::{Config, Kind};
 use adapter_http::{Client, TokioTimer};
 use adapter_logging::{Attrs, Logger, Value};
 use adapter_repo_graph::GraphRepository;
-use extractor_cigarworld::{ArgumentError, RunError, arguments, run};
+use extractor_cigarworld::{RunError, arguments, run};
 
 /// The `name` of this extractor.
 const NAME: &str = "cigarworld";
@@ -18,7 +18,7 @@ const NAME: &str = "cigarworld";
 async fn main() -> ExitCode {
     let (config, limits) = match arguments(std::env::args_os()) {
         Ok(arguments) => arguments,
-        Err(ArgumentError::Cli(adapter_cli::Error::Help(help))) => {
+        Err(adapter_cli::Error::Help(help)) => {
             return match std::io::stdout().write_all(help.as_bytes()) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(_) => ExitCode::FAILURE,

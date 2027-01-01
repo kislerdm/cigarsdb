@@ -156,7 +156,7 @@ Requirements:
   - `httpBackoffDelayMsInitial`: initial backoff delay in ms for the http retry, optional, type:i16, default: 100.
   - `httpBackoffDelayMsMax`: backoff delay max in ms for the http retry, optional, type:i16, ignore if not provided.
   - `httpBackoffDelayAlgorithm`: backoff delay algorithm, optional, type:string, enum:constant,linear,exp, default: exp.
-  - `ccLimit`: max number of concurrent requests of an extractor, optional, type:int, default: 20, at least 1.
+  - `ccLimit`: max number of concurrent requests of an extractor, optional, type:int, default: 20, at least 1. The extractor `cigarworld` does not use it: it takes limits of its own out of `config`, or the file of `configPath`, before this adapter reads them, see its [README](knowledgeGraph/extractor/cigarworld/README.md#arguments).
   - `dbPath`: where the `.rl` file is stored, optional, type:string, default: `<name>.rl` in the current directory.
   - `runID`: the ID of the execution, used for the logs and the database, optional, type:string, default: a new uuidV7 per run.
   - `logLevel`: which messages to log, as [logging](#logging) defines its `level`, optional, type:string, enum:INFO|DEBUG|ERROR, default: INFO.

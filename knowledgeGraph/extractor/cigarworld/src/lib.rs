@@ -10,7 +10,7 @@ mod page;
 mod report;
 mod run;
 
-pub use args::{ArgumentError, arguments};
+pub use args::arguments;
 
 pub use convert::{
     Conversion, NoGraph, Stamp, UnreadValue, brand_graph, cigar_graph, series_graph,
