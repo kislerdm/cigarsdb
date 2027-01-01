@@ -45,6 +45,7 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 │       └── website/           web UI artifacts (htmx): templates/, static/
 ├── website/
 │   └── lp/                    static landing page deployed to GitHub Pages
+├── cigarBrandGroups.csv       mapping of the values of CigarBrand to their CigarBrandGroup
 └── sources.yaml               list of data sources
 ```
 
