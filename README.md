@@ -397,7 +397,6 @@ The component is defined in `../knowledgeGraph/extractor/values`. It is a librar
 It takes texts and plain values, and depends on no app and no adapter. Texts are only recognised, split, or read as a number: a text that cannot be read with certainty gives no value.
 
 - `is_placeholder`: whether a text stands for a missing value, e.g. "N/A", or "Various".
-- `is_german_placeholder`: the same for the German texts, e.g. "unbekannt / geheim", or "ohne". Only the extractors of German sources use it, in addition.
 - `tobacco`: the `v` of the `CigarTobaccoLeafTypeRaw` and of the `CountryRaw` nodes of the description of a tobacco:
   - a placeholder gives neither;
   - a text of nothing but countries, by name or adjective, separated by spaces, punctuation or "and", gives the countries only;
@@ -455,7 +454,7 @@ Nodes:
   # cigar's brand, e.g., Montecristo
   CigarBrand:
     v: string
-  # owner of the brands, top level of the brands' hierarchy, e.g., Oliva for the brands Oliva, and Nub
+  # owner of the brand, top level of the brands' hierarchy, e.g., Oliva for the brands Oliva, and Nub
   CigarBrandFamily:
     v: string
   # manufacture factory, e.g., AJ Fernandez factory
@@ -669,7 +668,9 @@ Edges:
   - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge. It is recorded in the vault only, not in the databases of the individual Data Sources: their edges are dated by the uuidV7 in `identifier`.
   - `edgeDeleted`: indicates that an edge between two knowledge graph's nodes was deleted. It connects the `Commit` node with the star and end nodes of the deleted edge, one edge per `Commit` and node. It is recorded in the databases of the individual Data Sources as well. The recreation of a deleted edge is recorded as its creation, i.e. not in the individual Data Sources.
 - Every node type has the "Raw" counter-type used by [extractors](#extractors) to record fetched data from the [source](sources.yaml), e.g., `CigarBrandRaw`, `CigarNameRaw`.
-- A `Raw` type has the same properties, `idf` key values and edges as its counter-type, e.g., `Fact-[:id]->CigarBrandRaw`, and `Review-[:reviews]->CigarBrandRaw`.
+- A `Raw` type has the same properties semantic (not values!) and the same edges as its counter-type, e.g., `Fact-[:id]->CigarBrandRaw`, and `Review-[:reviews]->CigarBrandRaw`.
+- The `experience` edge has optional property `weight` stored as float.
+- Every node type has the "Raw" counter-type used by [extractors](#extractors) to record fetched data from the [source](sources.yaml), e.g., `CigarBrandRaw`, `CigarNameRaw`.
 - The nodes without `Raw` counter-types:
   - `Fact`
   - `Image`
