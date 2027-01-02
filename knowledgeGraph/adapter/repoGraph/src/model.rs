@@ -58,6 +58,9 @@ macro_rules! text_enum {
 
 text_enum! {
     /// The node types a caller can write.
+    ///
+    /// The types with the suffix `Raw` have the values as the source spells them, see
+    /// [`NodeType::raw`].
     NodeType {
         Fact => "Fact",
         CigarName => "CigarName",
@@ -95,6 +98,32 @@ text_enum! {
         FoodBody => "FoodBody",
         Place => "Place",
         WeatherCondition => "WeatherCondition",
+        CigarNameRaw => "CigarNameRaw",
+        CigarSeriesRaw => "CigarSeriesRaw",
+        CigarBrandRaw => "CigarBrandRaw",
+        CigarManufacturerRaw => "CigarManufacturerRaw",
+        CigarBlendMasterRaw => "CigarBlendMasterRaw",
+        CigarTobaccoLeafTypeRaw => "CigarTobaccoLeafTypeRaw",
+        CigarTobaccoAgeRaw => "CigarTobaccoAgeRaw",
+        CigarTobaccoPropertyRaw => "CigarTobaccoPropertyRaw",
+        LengthRaw => "LengthRaw",
+        RingGaugeRaw => "RingGaugeRaw",
+        VitolaRaw => "VitolaRaw",
+        CigarStrengthRaw => "CigarStrengthRaw",
+        CigarBodyRaw => "CigarBodyRaw",
+        CountryRaw => "CountryRaw",
+        PriceRaw => "PriceRaw",
+        FlavorRaw => "FlavorRaw",
+        BeverageNameRaw => "BeverageNameRaw",
+        BeverageBrandRaw => "BeverageBrandRaw",
+        BeverageStrengthRaw => "BeverageStrengthRaw",
+        BeverageBodyRaw => "BeverageBodyRaw",
+        FoodNameRaw => "FoodNameRaw",
+        FoodBrandRaw => "FoodBrandRaw",
+        FoodStrengthRaw => "FoodStrengthRaw",
+        FoodBodyRaw => "FoodBodyRaw",
+        PlaceRaw => "PlaceRaw",
+        WeatherConditionRaw => "WeatherConditionRaw",
     }
 }
 
@@ -206,6 +235,52 @@ const fn own(names: &'static [&'static str]) -> Key {
 }
 
 impl NodeType {
+    /// The counter-type without the suffix `Raw`, e.g. `CigarBrand` of `CigarBrandRaw`, or the type
+    /// itself if it is not a `Raw` one.
+    ///
+    /// A `Raw` type has the properties, the keys and the edges of its counter-type. This is the only
+    /// place that relates them, everything else is derived from it.
+    #[must_use]
+    pub const fn without_raw(self) -> Self {
+        match self {
+            Self::CigarNameRaw => Self::CigarName,
+            Self::CigarSeriesRaw => Self::CigarSeries,
+            Self::CigarBrandRaw => Self::CigarBrand,
+            Self::CigarManufacturerRaw => Self::CigarManufacturer,
+            Self::CigarBlendMasterRaw => Self::CigarBlendMaster,
+            Self::CigarTobaccoLeafTypeRaw => Self::CigarTobaccoLeafType,
+            Self::CigarTobaccoAgeRaw => Self::CigarTobaccoAge,
+            Self::CigarTobaccoPropertyRaw => Self::CigarTobaccoProperty,
+            Self::LengthRaw => Self::Length,
+            Self::RingGaugeRaw => Self::RingGauge,
+            Self::VitolaRaw => Self::Vitola,
+            Self::CigarStrengthRaw => Self::CigarStrength,
+            Self::CigarBodyRaw => Self::CigarBody,
+            Self::CountryRaw => Self::Country,
+            Self::PriceRaw => Self::Price,
+            Self::FlavorRaw => Self::Flavor,
+            Self::BeverageNameRaw => Self::BeverageName,
+            Self::BeverageBrandRaw => Self::BeverageBrand,
+            Self::BeverageStrengthRaw => Self::BeverageStrength,
+            Self::BeverageBodyRaw => Self::BeverageBody,
+            Self::FoodNameRaw => Self::FoodName,
+            Self::FoodBrandRaw => Self::FoodBrand,
+            Self::FoodStrengthRaw => Self::FoodStrength,
+            Self::FoodBodyRaw => Self::FoodBody,
+            Self::PlaceRaw => Self::Place,
+            Self::WeatherConditionRaw => Self::WeatherCondition,
+            _ => self,
+        }
+    }
+
+    /// The `Raw` counter-type, e.g. `CigarBrandRaw` of `CigarBrand`. `None` if the data model defines
+    /// none, e.g. for `Fact`, and for the `Raw` types themselves.
+    #[must_use]
+    pub fn raw(self) -> Option<Self> {
+        let mut types = Self::ALL.iter().copied();
+        types.find(|&other| other != self && other.without_raw() == self)
+    }
+
     /// The properties of the node, except `idf`.
     pub(crate) const fn properties(self) -> &'static [Property] {
         const FACT: &[Property] = &[
@@ -233,7 +308,7 @@ impl NodeType {
         ];
         const TEXT: &[Property] = &[required("v", PropertyType::String)];
 
-        match self {
+        match self.without_raw() {
             Self::Fact => FACT,
             Self::Length => LENGTH,
             Self::RingGauge => RING_GAUGE,
@@ -244,31 +319,7 @@ impl NodeType {
             | Self::CigarShortfiller
             | Self::Discontinued
             | Self::Flavored => &[],
-            Self::CigarName
-            | Self::CigarSeries
-            | Self::CigarBrand
-            | Self::CigarBrandFamily
-            | Self::CigarManufacturer
-            | Self::CigarBlendMaster
-            | Self::CigarTobaccoLeafType
-            | Self::CigarTobaccoAge
-            | Self::CigarTobaccoProperty
-            | Self::Vitola
-            | Self::CigarStrength
-            | Self::CigarBody
-            | Self::Country
-            | Self::Flavor
-            | Self::Description
-            | Self::BeverageName
-            | Self::BeverageBrand
-            | Self::BeverageStrength
-            | Self::BeverageBody
-            | Self::FoodName
-            | Self::FoodBrand
-            | Self::FoodStrength
-            | Self::FoodBody
-            | Self::Place
-            | Self::WeatherCondition => TEXT,
+            _ => TEXT,
         }
     }
 
@@ -282,7 +333,7 @@ impl NodeType {
     }
 
     pub(crate) const fn key(self) -> Key {
-        match self {
+        match self.without_raw() {
             Self::Fact | Self::Image | Self::Video => own(&["url"]),
             Self::Description | Self::Review => Key {
                 fact: &["url"],
@@ -302,8 +353,9 @@ impl NodeType {
     }
 }
 
-/// The allowed combinations of the start node, the edge and the end nodes.
-pub(crate) const EDGES: &[(NodeType, EdgeType, &[NodeType])] = {
+/// The allowed combinations of the start node, the edge and the end nodes, without the `Raw` types:
+/// they have the edges of their counter-types, see [`is_edge_allowed`].
+const EDGES: &[(NodeType, EdgeType, &[NodeType])] = {
     use NodeType::{
         BeverageBody, BeverageBrand, BeverageName, BeverageStrength, CigarBlendMaster, CigarBody,
         CigarBoxpressed, CigarBrand, CigarBrandFamily, CigarManufacturer, CigarName, CigarSeries,
@@ -392,9 +444,16 @@ pub(crate) const EDGES: &[(NodeType, EdgeType, &[NodeType])] = {
 };
 
 pub(crate) fn is_edge_allowed(from: NodeType, edge_type: EdgeType, to: NodeType) -> bool {
+    let (from, to) = (from.without_raw(), to.without_raw());
     EDGES
         .iter()
         .any(|(start, edge, ends)| *start == from && *edge == edge_type && ends.contains(&to))
+}
+
+/// Whether the data model defines edges that start at the nodes of the type.
+pub(crate) fn has_outgoing_edges(node_type: NodeType) -> bool {
+    let node_type = node_type.without_raw();
+    EDGES.iter().any(|&(start, ..)| start == node_type)
 }
 
 /// Whether the data model defines the optional property `weight` for the edges of the type.
@@ -409,6 +468,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::fixtures::edges;
 
     const README: &str = include_str!("../../../../README.md");
 
@@ -445,6 +505,34 @@ mod tests {
         (name.to_owned(), text.to_owned())
     }
 
+    /// The types that the README defines no `Raw` counter-type for.
+    fn types_without_raw() -> BTreeSet<&'static str> {
+        README
+            .lines()
+            .skip_while(|line| *line != "- The nodes without `Raw` counter-types:")
+            .skip(1)
+            .map_while(|line| line.strip_prefix("  - `")?.strip_suffix('`'))
+            .collect()
+    }
+
+    /// The name of the `Raw` counter-type, if the README defines one.
+    fn readme_raw(node_type: &str) -> Option<String> {
+        (!types_without_raw().contains(node_type)).then(|| format!("{node_type}Raw"))
+    }
+
+    /// The edge of the README, and the same one from and to the `Raw` counter-types of its nodes.
+    fn with_raw(edge: &str) -> Vec<String> {
+        let (from, rest) = edge.split_once("-[:").unwrap();
+        let (edge_type, to) = rest.split_once("]->").unwrap();
+        let types = |node_type: &str| [Some(node_type.to_owned()), readme_raw(node_type)];
+        let mut edges = vec![];
+        for from in types(from).iter().flatten() {
+            let ends = types(to).into_iter().flatten();
+            edges.extend(ends.map(|to| format!("{from}-[:{edge_type}]->{to}")));
+        }
+        edges
+    }
+
     #[test]
     fn nodes_match_the_readme() {
         let mut expected: Vec<(String, Vec<(String, String)>)> = vec![];
@@ -455,6 +543,14 @@ mod tests {
                 expected.push((line.trim().trim_end_matches(':').to_owned(), vec![]));
             }
         }
+        for name in types_without_raw() {
+            assert!(expected.iter().any(|(t, _)| t == name), "{name} is unknown");
+        }
+        let raw: Vec<_> = expected
+            .iter()
+            .filter_map(|(name, properties)| Some((readme_raw(name)?, properties.clone())))
+            .collect();
+        expected.extend(raw);
         let got: Vec<_> = NodeType::ALL
             .iter()
             .map(|t| {
@@ -475,14 +571,14 @@ mod tests {
         for line in readme_section("Edges:", "```") {
             if let Some(text) = line.trim().strip_prefix("- ") {
                 edge = text.trim_end_matches(':');
-                expected.insert(edge.to_owned());
+                expected.extend(with_raw(edge));
             } else {
-                expected.insert(format!("{edge} {}", line.trim()));
+                let edges = with_raw(edge).into_iter();
+                expected.extend(edges.map(|edge| format!("{edge} {}", line.trim())));
             }
         }
-        let got: BTreeSet<String> = EDGES
-            .iter()
-            .flat_map(|&(from, edge, ends)| ends.iter().map(move |&to| (from, edge, to)))
+        let got: BTreeSet<String> = edges()
+            .into_iter()
             .flat_map(|(from, edge, to)| {
                 let text = format!("{from}-[:{edge}]->{to}");
                 let weight = has_weight(edge).then(|| format!("{text} weight: float64, optional"));
@@ -496,6 +592,22 @@ mod tests {
                 EDGES.iter().any(|(_, edge, _)| edge == edge_type),
                 "{edge_type} is unused"
             );
+        }
+    }
+
+    #[test]
+    fn a_raw_type_follows_its_counter_type() {
+        for &node_type in NodeType::ALL {
+            let name = node_type.as_str();
+            let Some(counter_type) = name.strip_suffix("Raw") else {
+                assert_eq!(node_type.raw().map(String::from), readme_raw(name));
+                assert_eq!(node_type.without_raw(), node_type);
+                continue;
+            };
+            assert_eq!(node_type.without_raw().as_str(), counter_type);
+            assert_eq!(node_type.without_raw().raw(), Some(node_type));
+            assert_eq!(node_type.raw(), None);
+            assert_eq!(node_type.key(), node_type.without_raw().key());
         }
     }
 

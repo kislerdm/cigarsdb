@@ -15,7 +15,7 @@ use uuid::{ContextV7, Timestamp, Uuid};
 
 use crate::error::{OpenError, WriteError};
 use crate::graph::{Graph, Value};
-use crate::model::{COMMIT, DELETED_EDGE_PREFIX, EDGES, EdgeType, IDF, NodeType};
+use crate::model::{COMMIT, DELETED_EDGE_PREFIX, EdgeType, IDF, NodeType, has_outgoing_edges};
 use crate::validate::{ValidGraph, ValidNode, check};
 
 /// The path of a database that is kept in memory only, and is lost with the client.
@@ -387,7 +387,7 @@ impl Store {
         let (mut active, mut deleted) = (StoredEdges::new(), StoredEdges::new());
         for (&label, nodes) in &input.nodes {
             // The other nodes are only the ends of edges.
-            if !EDGES.iter().any(|&(from, ..)| from == label) {
+            if !has_outgoing_edges(label) {
                 continue;
             }
             let rows = self.run(

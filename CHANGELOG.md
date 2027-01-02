@@ -38,7 +38,7 @@
 - Added the optional texts `score`, `date` and `source` to the node `Review`, and the optional property `weight` to every edge `experience`: an edge with a changed `weight` is a new edge, and the previous one is kept as `had_experience` with its `weight`.
 - Added the German names of the countries, "Haiti" and "Iran", and the German placeholders, e.g. "unbekannt / geheim", to the library `values` of the extractors; the placeholders of all languages are recognised in every source.
 - Added the hierarchy of the cigar brands to the data model and the adapter `repoGraph`: the node `CigarBrandFamily`, and the edge `sub` from a family to its brands.
-- Added the `Raw` node types of the databases of the sources, e.g. `CigarBrandRaw`, and the transformers that normalize them for the vault, to the specification in `README.md`; they are not implemented yet.
+- Added the `Raw` node types of the databases of the sources, e.g. `CigarBrandRaw`, and the transformers that normalize them for the vault, to the specification in `README.md`; the adapter `repoGraph` accepts the `Raw` types next to the other ones, the extractors do not write them yet, and the transformers are not implemented yet.
 
 ## 0.5.0 - 2026-11-23
 

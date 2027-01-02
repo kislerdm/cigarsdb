@@ -12,9 +12,8 @@ use relate::PlanNode;
 
 use super::*;
 use crate::error::ValidationError;
-use crate::fixtures::{URL, graph, node, variants};
+use crate::fixtures::{URL, edges as model_edges, graph, node, variants};
 use crate::graph::{Edge, Node};
-use crate::model::EDGES;
 use crate::validate::validate;
 
 const RUN: &str = "run-1";
@@ -28,6 +27,14 @@ fn open(path: &str, run_id: &str) -> Client {
 
 fn client() -> Client {
     open(IN_MEMORY, RUN)
+}
+
+/// The client to the same database without any data, in the first run. Opening another one takes
+/// longer than most tests, as it creates the constraints of all types.
+fn emptied(client: Client) -> Client {
+    rows(&client, "MATCH (n) DETACH DELETE n");
+    assert_eq!(dump(&client), Vec::<String>::new());
+    next_run(client, RUN)
 }
 
 /// Continues with the same database in another run.
@@ -259,11 +266,9 @@ fn image(info: Option<&str>) -> Node {
 
 /// A graph for every edge of the data model. They share the nodes.
 fn full_input() -> Vec<Graph> {
-    EDGES
-        .iter()
-        .flat_map(|&(from, edge_type, ends)| {
-            ends.iter().map(move |&to| graph(from, edge_type, to).0)
-        })
+    model_edges()
+        .into_iter()
+        .map(|(from, edge_type, to)| graph(from, edge_type, to).0)
         .collect()
 }
 
@@ -420,30 +425,29 @@ fn values_and_previous_states_survive_reopening() {
 
 #[test]
 fn writes_every_edge_with_its_nodes() {
-    for &(from, edge_type, ends) in EDGES {
-        for &to in ends {
-            let (graph, idfs) = graph(from, edge_type, to);
-            let client = client();
-            client.write(std::slice::from_ref(&graph)).unwrap();
+    let mut client = client();
+    for (from, edge_type, to) in model_edges() {
+        let (graph, idfs) = graph(from, edge_type, to);
+        client = emptied(client);
+        client.write(std::slice::from_ref(&graph)).unwrap();
 
-            for (node, idf) in graph.nodes.iter().zip(&idfs) {
-                let node_type = node.r#type.parse().unwrap();
-                assert_eq!(stored(&client, node_type), [expected(node, idf.as_deref())]);
-            }
-            assert_eq!(
-                count(&client, "()-[r]->() WHERE type(r) <> 'nodeCreated'"),
-                i64::try_from(graph.edges.len()).unwrap()
-            );
-            assert_eq!(
-                count(&client, &format!("(:{from})-[:{edge_type}]->(:{to})")),
-                1
-            );
-            // The `Commit` is the only other node.
-            assert_eq!(
-                count(&client, "(n)"),
-                i64::try_from(graph.nodes.len() + 1).unwrap()
-            );
+        for (node, idf) in graph.nodes.iter().zip(&idfs) {
+            let node_type = node.r#type.parse().unwrap();
+            assert_eq!(stored(&client, node_type), [expected(node, idf.as_deref())]);
         }
+        assert_eq!(
+            count(&client, "()-[r]->() WHERE type(r) <> 'nodeCreated'"),
+            i64::try_from(graph.edges.len()).unwrap()
+        );
+        assert_eq!(
+            count(&client, &format!("(:{from})-[:{edge_type}]->(:{to})")),
+            1
+        );
+        // The `Commit` is the only other node.
+        assert_eq!(
+            count(&client, "(n)"),
+            i64::try_from(graph.nodes.len() + 1).unwrap()
+        );
     }
 }
 
@@ -545,18 +549,16 @@ fn invalid_input_leaves_the_graph_intact() {
 #[test]
 fn conflicting_nodes_across_graphs_are_not_stored() {
     let client = client();
-    for &(from, edge_type, ends) in EDGES {
-        for &to in ends {
-            let (first, _) = graph(from, edge_type, to);
-            for (index, node) in first.nodes.iter().enumerate() {
-                for (property, variant) in variants(node.r#type.parse().unwrap()) {
-                    let mut second = first.clone();
-                    second.nodes[index] = variant;
-                    let input = [first.clone(), second];
-                    let error = client.write(&input).unwrap_err();
-                    assert_eq!(error, validate(&input).unwrap_err().into(), "{property}");
-                    assert_eq!(dump(&client), Vec::<String>::new());
-                }
+    for (from, edge_type, to) in model_edges() {
+        let (first, _) = graph(from, edge_type, to);
+        for (index, node) in first.nodes.iter().enumerate() {
+            for (property, variant) in variants(node.r#type.parse().unwrap()) {
+                let mut second = first.clone();
+                second.nodes[index] = variant;
+                let input = [first.clone(), second];
+                let error = client.write(&input).unwrap_err();
+                assert_eq!(error, validate(&input).unwrap_err().into(), "{property}");
+                assert_eq!(dump(&client), Vec::<String>::new());
             }
         }
     }
@@ -652,6 +654,7 @@ fn ends_with_the_same_idf() -> Vec<(FactEnds, Option<&'static str>)> {
 /// The type is a part of the identity of the nodes, and of the ends of the edges.
 #[test]
 fn nodes_of_different_types_with_the_same_idf_are_independent() {
+    let mut client = client();
     for (ends, idf) in ends_with_the_same_idf() {
         let all = fact_with(URL, ends.clone());
         let one = |index: usize| fact_with(URL, [ends[index].clone()]);
@@ -676,7 +679,7 @@ fn nodes_of_different_types_with_the_same_idf_are_independent() {
             vec![vec![one(0)], vec![all.clone()]],
             vec![vec![one(ends.len() - 1)], vec![all.clone()]],
         ] {
-            let mut client = client();
+            client = emptied(client);
             for graphs in calls {
                 client.write(&graphs).unwrap();
             }
@@ -713,6 +716,59 @@ fn nodes_of_different_types_with_the_same_idf_are_independent() {
             assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
         }
     }
+}
+
+/// The values are the same here, hence `idf` as well: only the label tells the nodes apart.
+#[test]
+fn a_raw_node_and_its_counterpart_are_different_nodes() {
+    let is_raw = |node_type: NodeType| node_type.without_raw() != node_type;
+    let mut ends = model_edges();
+    ends.retain(|&(from, _, to)| from == NodeType::Fact && (is_raw(to) || to.raw().is_some()));
+    let input = |keep: &dyn Fn(NodeType) -> bool| {
+        let ends = ends.iter().filter(|(_, _, to)| keep(*to));
+        [fact_with(
+            URL,
+            ends.map(|&(_, edge_type, to)| (edge_type, node(to).0)),
+        )]
+    };
+    let edges_without = |lost: Option<bool>| -> BTreeSet<_> {
+        let edges = ends.iter().map(|&(_, edge_type, to)| {
+            let prefix = if lost == Some(is_raw(to)) { "had_" } else { "" };
+            let to = typed(to, node(to).1.as_deref());
+            edge(URL, &format!("{prefix}{edge_type}"), &to)
+        });
+        edges.collect()
+    };
+    let stored_edges = |client: &Client| edges(client).into_iter().collect::<BTreeSet<_>>();
+
+    let mut client = client();
+    client.write(&input(&|_| true)).unwrap();
+    for &(_, _, to) in &ends {
+        let (node, idf) = node(to);
+        assert_eq!(stored(&client, to), [expected(&node, idf.as_deref())]);
+    }
+    assert_eq!(stored_edges(&client), edges_without(None));
+    let properties = edge_properties(&client);
+
+    for (run_id, lost) in [("run-2", true), ("run-3", false)] {
+        client = next_run(client, run_id);
+        client.write(&input(&|to| is_raw(to) != lost)).unwrap();
+        assert_eq!(stored_edges(&client), edges_without(Some(lost)));
+        let lost_nodes = ends.iter().filter(|&&(_, _, to)| is_raw(to) == lost);
+        let records: BTreeSet<_> = lost_nodes
+            .map(|&(_, _, to)| typed(to, node(to).1.as_deref()))
+            .chain([typed(NodeType::Fact, URL)])
+            .map(|v| deletion(run_id, &v))
+            .collect();
+        let mut deleted = deletions(&client);
+        deleted.retain(|row| row[0] == run_id);
+        assert_eq!(deleted.into_iter().collect::<BTreeSet<_>>(), records);
+
+        client.write(&input(&|_| true)).unwrap();
+        assert_eq!(stored_edges(&client), edges_without(None));
+        assert_eq!(edge_properties(&client), properties);
+    }
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 0);
 }
 
 /// The types without `idf`.
@@ -931,49 +987,48 @@ fn an_update_is_recorded_only_for_the_node_of_its_type() {
 /// Every property that does not identify the node, of every type, is set to the one of the input.
 #[test]
 fn stored_node_gets_the_properties_of_the_input() {
+    let mut client = client();
     let mut covered = BTreeSet::new();
-    for &(from, edge_type, ends) in EDGES {
-        for &to in ends {
-            let (first, idfs) = graph(from, edge_type, to);
-            for (index, node) in first.nodes.iter().enumerate() {
-                let node_type: NodeType = node.r#type.parse().unwrap();
-                for (property, variant) in variants(node_type) {
-                    if covered.contains(&(node_type, property, variant.properties.len())) {
-                        continue;
-                    }
-                    let mut second = first.clone();
-                    second.nodes[index] = variant.clone();
-                    let mut client = client();
-                    client.write(std::slice::from_ref(&first)).unwrap();
-                    let nodes = count(&client, "(n)");
-                    // Two updates in one run, both are recorded.
-                    client = next_run(client, "run-2");
-                    for (input, stored_node) in [(&second, &variant), (&first, node)] {
-                        client.write(std::slice::from_ref(input)).unwrap();
-                        client.write(std::slice::from_ref(input)).unwrap();
-                        assert_eq!(
-                            stored(&client, node_type),
-                            [expected(stored_node, idfs[index].as_deref())],
-                            "{node_type}.{property}"
-                        );
-                    }
-
-                    let updates = rows(
-                        &client,
-                        "MATCH (c:Commit)-[r:nodeUpdated]->(n)
-                         RETURN c.idf, n.idf, r.identifier, properties(r) ORDER BY r.identifier",
-                    );
-                    assert_eq!(updates.len(), 2, "{updates:?}");
-                    for (row, previous) in updates.iter().zip([node, &variant]) {
-                        let identifier = row[2].as_string().unwrap();
-                        assert_eq!(row[..2], [text("run-2"), idf_value(idfs[index].as_deref())]);
-                        let previous = previous.clone().with("identifier", identifier);
-                        assert_eq!(row[3], expected(&previous, idfs[index].as_deref()));
-                    }
-                    // Only the second `Commit` is new.
-                    assert_eq!(count(&client, "(n)"), nodes + 1);
-                    covered.insert((node_type, property, variant.properties.len()));
+    for (from, edge_type, to) in model_edges() {
+        let (first, idfs) = graph(from, edge_type, to);
+        for (index, node) in first.nodes.iter().enumerate() {
+            let node_type: NodeType = node.r#type.parse().unwrap();
+            for (property, variant) in variants(node_type) {
+                if covered.contains(&(node_type, property, variant.properties.len())) {
+                    continue;
                 }
+                let mut second = first.clone();
+                second.nodes[index] = variant.clone();
+                client = emptied(client);
+                client.write(std::slice::from_ref(&first)).unwrap();
+                let nodes = count(&client, "(n)");
+                // Two updates in one run, both are recorded.
+                client = next_run(client, "run-2");
+                for (input, stored_node) in [(&second, &variant), (&first, node)] {
+                    client.write(std::slice::from_ref(input)).unwrap();
+                    client.write(std::slice::from_ref(input)).unwrap();
+                    assert_eq!(
+                        stored(&client, node_type),
+                        [expected(stored_node, idfs[index].as_deref())],
+                        "{node_type}.{property}"
+                    );
+                }
+
+                let updates = rows(
+                    &client,
+                    "MATCH (c:Commit)-[r:nodeUpdated]->(n)
+                     RETURN c.idf, n.idf, r.identifier, properties(r) ORDER BY r.identifier",
+                );
+                assert_eq!(updates.len(), 2, "{updates:?}");
+                for (row, previous) in updates.iter().zip([node, &variant]) {
+                    let identifier = row[2].as_string().unwrap();
+                    assert_eq!(row[..2], [text("run-2"), idf_value(idfs[index].as_deref())]);
+                    let previous = previous.clone().with("identifier", identifier);
+                    assert_eq!(row[3], expected(&previous, idfs[index].as_deref()));
+                }
+                // Only the second `Commit` is new.
+                assert_eq!(count(&client, "(n)"), nodes + 1);
+                covered.insert((node_type, property, variant.properties.len()));
             }
         }
     }
@@ -983,6 +1038,7 @@ fn stored_node_gets_the_properties_of_the_input() {
         (NodeType::Image, "info", 1),
         (NodeType::Image, "info", 2),
         (NodeType::Price, "lastCheckedAt", 5),
+        (NodeType::PriceRaw, "lastCheckedAt", 5),
         (NodeType::Video, "info", 1),
         (NodeType::Video, "info", 2),
         (NodeType::Description, "v", 1),
@@ -1033,6 +1089,36 @@ fn changed_price_is_a_new_node() {
         [price_row(9.5, 3), price_row(10.5, 2)]
     );
     assert_eq!(current_prices(&client), [DbValue::Float(9.5)]);
+    assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 1);
+}
+
+/// The history of a `PriceRaw` is the one of a `Price`, and both are independent.
+#[test]
+fn a_raw_price_has_its_own_history() {
+    let input = |raw: f64, time| {
+        let (edge_type, mut raw_price) = price(raw, time);
+        raw_price.r#type = NodeType::PriceRaw.into();
+        [fact_with(URL, [(edge_type, raw_price), price(9.5, 1)])]
+    };
+    let client = client();
+    for (raw, time) in [(9.5, 1), (9.5, 2), (10.5, 3)] {
+        client.write(&input(raw, time)).unwrap();
+    }
+    assert_eq!(
+        rows(
+            &client,
+            "MATCH (:Fact)-[r]->(n:PriceRaw)
+             RETURN type(r), n.v, n.lastCheckedAt ORDER BY n.v",
+        ),
+        [("had_price", 9.5, 2), ("price", 10.5, 3)].map(|(edge_type, v, time)| {
+            let mut row = vec![text(edge_type)];
+            row.extend(price_row(v, time));
+            row
+        })
+    );
+    assert_eq!(stored_prices(&client), [price_row(9.5, 1)]);
+    assert_eq!(current_prices(&client), [DbValue::Float(9.5)]);
+    assert_eq!(count(&client, "()-[:nodeUpdated]->(:PriceRaw)"), 1);
     assert_eq!(count(&client, "()-[:nodeUpdated]->()"), 1);
 }
 
@@ -1211,56 +1297,55 @@ fn an_attribute_that_changes_and_returns_has_one_active_edge() {
 /// changes.
 #[test]
 fn every_edge_is_deleted_and_restored() {
-    for &(from, edge_type, ends) in EDGES {
-        for &to in ends {
-            let place = Node::new(NodeType::Place).with("v", "sea side");
-            let (mut full, idfs) = graph(from, edge_type, to);
-            let mut reduced = full.clone();
-            reduced.nodes.pop();
-            reduced.edges.pop();
-            for graph in [&mut full, &mut reduced] {
-                let place = graph.add_node(place.clone());
-                graph.add_edge(EdgeType::Experience, 0, place);
-            }
-
-            let client = client();
-            client.write(std::slice::from_ref(&full)).unwrap();
-            rows(
-                &client,
-                "MATCH (a)-[r]->() WHERE NOT a:Commit SET r.note = 'kept'",
-            );
-            let (before, properties) = (edges(&client), edge_properties(&client));
-            let nodes = count(&client, "(n)");
-
-            let client = next_run(client, "run-2");
-            client.write(std::slice::from_ref(&reduced)).unwrap();
-            let [start, end] = [
-                typed(from, idfs[idfs.len() - 2].as_deref()),
-                typed(to, idfs[idfs.len() - 1].as_deref()),
-            ];
-            let expected: Vec<_> = before
-                .iter()
-                .cloned()
-                .map(|[from, stored, to]| {
-                    let is_deleted = from == start && to == end;
-                    let prefix = if is_deleted { "had_" } else { "" };
-                    [from, format!("{prefix}{stored}"), to]
-                })
-                .collect();
-            assert_eq!(edges(&client), expected);
-            assert_eq!(edge_properties(&client), properties);
-            let mut deleted = [&start, &end].map(|node| deletion("run-2", node));
-            deleted.sort();
-            assert_eq!(deletions(&client), deleted);
-            // Only the second `Commit` is new.
-            assert_eq!(count(&client, "(n)"), nodes + 1);
-
-            let client = next_run(client, "run-3");
-            client.write(std::slice::from_ref(&full)).unwrap();
-            assert_eq!(edges(&client), before);
-            assert_eq!(edge_properties(&client), properties);
-            assert_eq!(deletions(&client), deleted);
+    let mut client = client();
+    for (from, edge_type, to) in model_edges() {
+        let place = Node::new(NodeType::Place).with("v", "sea side");
+        let (mut full, idfs) = graph(from, edge_type, to);
+        let mut reduced = full.clone();
+        reduced.nodes.pop();
+        reduced.edges.pop();
+        for graph in [&mut full, &mut reduced] {
+            let place = graph.add_node(place.clone());
+            graph.add_edge(EdgeType::Experience, 0, place);
         }
+
+        client = emptied(client);
+        client.write(std::slice::from_ref(&full)).unwrap();
+        rows(
+            &client,
+            "MATCH (a)-[r]->() WHERE NOT a:Commit SET r.note = 'kept'",
+        );
+        let (before, properties) = (edges(&client), edge_properties(&client));
+        let nodes = count(&client, "(n)");
+
+        client = next_run(client, "run-2");
+        client.write(std::slice::from_ref(&reduced)).unwrap();
+        let [start, end] = [
+            typed(from, idfs[idfs.len() - 2].as_deref()),
+            typed(to, idfs[idfs.len() - 1].as_deref()),
+        ];
+        let expected: Vec<_> = before
+            .iter()
+            .cloned()
+            .map(|[from, stored, to]| {
+                let is_deleted = from == start && to == end;
+                let prefix = if is_deleted { "had_" } else { "" };
+                [from, format!("{prefix}{stored}"), to]
+            })
+            .collect();
+        assert_eq!(edges(&client), expected);
+        assert_eq!(edge_properties(&client), properties);
+        let mut deleted = [&start, &end].map(|node| deletion("run-2", node));
+        deleted.sort();
+        assert_eq!(deletions(&client), deleted);
+        // Only the second `Commit` is new.
+        assert_eq!(count(&client, "(n)"), nodes + 1);
+
+        client = next_run(client, "run-3");
+        client.write(std::slice::from_ref(&full)).unwrap();
+        assert_eq!(edges(&client), before);
+        assert_eq!(edge_properties(&client), properties);
+        assert_eq!(deletions(&client), deleted);
     }
 }
 
@@ -1363,13 +1448,12 @@ fn a_changed_weight_is_another_edge() {
 /// The weight and its history do not depend on the node that the `Fact` experiences.
 #[test]
 fn every_experience_keeps_its_previous_weight() {
-    let experiences = EDGES
-        .iter()
-        .filter(|(_, edge_type, _)| *edge_type == EdgeType::Experience)
-        .flat_map(|&(from, edge_type, ends)| ends.iter().map(move |&to| (from, edge_type, to)));
+    let mut client = client();
+    let mut experiences = model_edges();
+    experiences.retain(|&(_, edge_type, _)| edge_type == EdgeType::Experience);
     for (from, edge_type, to) in experiences {
         let (mut input, _) = graph(from, edge_type, to);
-        let client = client();
+        client = emptied(client);
         for weight in [0.25, 0.5] {
             input.edges[0].weight = Some(weight);
             client.write(std::slice::from_ref(&input)).unwrap();
@@ -2302,11 +2386,8 @@ fn queries_do_not_scan_the_store() {
         ]
         .map(|template| node_query(template, label))
     });
-    let edges = EDGES.iter().flat_map(|&(from, edge_type, ends)| {
-        ends.iter().flat_map(move |&to| {
-            [CREATE_EDGES, DELETE_EDGES, RESTORE_EDGES]
-                .map(|template| edge_query(template, (from, edge_type, to)))
-        })
+    let edges = model_edges().into_iter().flat_map(|kind| {
+        [CREATE_EDGES, DELETE_EDGES, RESTORE_EDGES].map(|template| edge_query(template, kind))
     });
     // The label of a type without `idf` has a single node.
     let is_single_node = |operator: &str| {

@@ -355,30 +355,28 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::fixtures::{graph, variants};
-    use crate::model::{EDGES, Key};
+    use crate::fixtures::{edges, graph, variants};
+    use crate::model::Key;
 
     #[test]
     fn every_edge_of_the_data_model_is_valid() {
         let mut seen = BTreeSet::from([NodeType::Fact]);
-        for &(from, edge_type, ends) in EDGES {
-            for &to in ends {
-                let (graph, idfs) = graph(from, edge_type, to);
-                let input = [graph];
-                let valid = check(&input).unwrap();
+        for (from, edge_type, to) in edges() {
+            let (graph, idfs) = graph(from, edge_type, to);
+            let input = [graph];
+            let valid = check(&input).unwrap();
 
-                let edge = valid[0].edges.last().unwrap();
-                assert_eq!(edge.edge_type, edge_type);
-                assert_eq!(valid[0].nodes[edge.from].node_type, from);
-                assert_eq!(valid[0].nodes[edge.to].node_type, to);
-                assert_eq!(
-                    valid[0].nodes[edge.to].properties,
-                    &input[0].nodes[edge.to].properties
-                );
-                let got: Vec<_> = valid[0].nodes.iter().map(|n| n.idf.clone()).collect();
-                assert_eq!(got, idfs);
-                seen.insert(to);
-            }
+            let edge = valid[0].edges.last().unwrap();
+            assert_eq!(edge.edge_type, edge_type);
+            assert_eq!(valid[0].nodes[edge.from].node_type, from);
+            assert_eq!(valid[0].nodes[edge.to].node_type, to);
+            assert_eq!(
+                valid[0].nodes[edge.to].properties,
+                &input[0].nodes[edge.to].properties
+            );
+            let got: Vec<_> = valid[0].nodes.iter().map(|n| n.idf.clone()).collect();
+            assert_eq!(got, idfs);
+            seen.insert(to);
         }
         assert!(
             NodeType::ALL.iter().all(|t| seen.contains(t)),
@@ -388,12 +386,11 @@ mod tests {
 
     #[test]
     fn combinations_out_of_the_data_model_are_rejected() {
+        let allowed: BTreeSet<_> = edges().into_iter().collect();
         for &from in NodeType::ALL {
             for &edge_type in EdgeType::ALL {
                 for &to in NodeType::ALL {
-                    let allowed = EDGES
-                        .iter()
-                        .any(|&(f, e, ends)| f == from && e == edge_type && ends.contains(&to));
+                    let allowed = allowed.contains(&(from, edge_type, to));
                     let edge = check_edge(&Edge::new(edge_type, 0, 1), &[from, to]);
                     assert_eq!(edge.is_ok(), allowed, "{from}-[:{edge_type}]->{to}");
                 }
@@ -445,24 +442,25 @@ mod tests {
             (NodeType::Place, TEXT),
             (NodeType::WeatherCondition, TEXT),
         ];
-        let ends = EDGES
-            .iter()
-            .filter(|(from, ..)| *from == NodeType::Fact)
-            .flat_map(|&(from, edge_type, ends)| {
-                ends.iter().map(move |&to| graph(from, edge_type, to).0)
-            });
-        let input: Vec<_> = ends.collect();
+        let from_fact = edges()
+            .into_iter()
+            .filter(|(from, ..)| *from == NodeType::Fact);
+        let input: Vec<_> = from_fact
+            .map(|(from, edge_type, to)| graph(from, edge_type, to).0)
+            .collect();
         let mut got = BTreeMap::new();
         for graph in &check(&input).unwrap() {
             for node in &graph.nodes {
                 got.insert(node.node_type, node.idf.clone());
             }
         }
-        let expected = expected.map(|(node_type, idf)| {
+        // a `Raw` type has the keys of its counter-type
+        let expected = expected.iter().flat_map(|&(node_type, idf)| {
             let idf = (idf != NONE).then(|| idf.to_owned());
-            (node_type, idf)
+            let types = [Some(node_type), node_type.raw()].into_iter().flatten();
+            types.map(move |node_type| (node_type, idf.clone()))
         });
-        assert_eq!(got, BTreeMap::from(expected));
+        assert_eq!(got, expected.collect());
         assert_eq!(got.len(), NodeType::ALL.len());
     }
 
@@ -470,17 +468,15 @@ mod tests {
     #[test]
     fn idf_does_not_depend_on_the_type() {
         let mut idfs: BTreeMap<Vec<String>, BTreeMap<NodeType, Option<String>>> = BTreeMap::new();
-        for &(from, edge_type, ends) in EDGES {
-            for &to in ends {
-                let (graph, _) = graph(from, edge_type, to);
-                for node in &check(std::slice::from_ref(&graph)).unwrap()[0].nodes {
-                    let Key { fact, own } = node.node_type.key();
-                    let fact = fact.iter().map(|name| &graph.nodes[0].properties[*name]);
-                    let own = own.iter().map(|name| &node.properties[*name]);
-                    let values = fact.chain(own).map(ToString::to_string).collect();
-                    let idfs = idfs.entry(values).or_default();
-                    idfs.insert(node.node_type, node.idf.clone());
-                }
+        for (from, edge_type, to) in edges() {
+            let (graph, _) = graph(from, edge_type, to);
+            for node in &check(std::slice::from_ref(&graph)).unwrap()[0].nodes {
+                let Key { fact, own } = node.node_type.key();
+                let fact = fact.iter().map(|name| &graph.nodes[0].properties[*name]);
+                let own = own.iter().map(|name| &node.properties[*name]);
+                let values = fact.chain(own).map(ToString::to_string).collect();
+                let idfs = idfs.entry(values).or_default();
+                idfs.insert(node.node_type, node.idf.clone());
             }
         }
         for idfs in idfs.values() {
@@ -508,32 +504,30 @@ mod tests {
     /// Every property that does not identify the node, of every type, changed or missing.
     #[test]
     fn conflicting_nodes_are_rejected() {
-        for &(from, edge_type, ends) in EDGES {
-            for &to in ends {
-                let (first, idfs) = graph(from, edge_type, to);
-                for (index, node) in first.nodes.iter().enumerate() {
-                    for (property, variant) in variants(node.r#type.parse().unwrap()) {
-                        let mut second = first.clone();
-                        second.nodes[index] = variant;
-                        let conflict = ValidationError::Node {
-                            graph: 1,
+        for (from, edge_type, to) in edges() {
+            let (first, idfs) = graph(from, edge_type, to);
+            for (index, node) in first.nodes.iter().enumerate() {
+                for (property, variant) in variants(node.r#type.parse().unwrap()) {
+                    let mut second = first.clone();
+                    second.nodes[index] = variant;
+                    let conflict = ValidationError::Node {
+                        graph: 1,
+                        node: index,
+                        node_type: node.r#type.clone(),
+                        reason: NodeError::Conflict {
+                            property,
+                            idf: idfs[index].clone().unwrap(),
+                            graph: 0,
                             node: index,
-                            node_type: node.r#type.clone(),
-                            reason: NodeError::Conflict {
-                                property,
-                                idf: idfs[index].clone().unwrap(),
-                                graph: 0,
-                                node: index,
-                            },
-                        };
-                        // The missing property is found on either side.
-                        for input in [[&first, &second], [&second, &first]] {
-                            let error = check(&input.map(Clone::clone)).unwrap_err();
-                            assert_eq!(error, conflict);
-                        }
-                        assert!(check(&[first.clone(), first.clone()]).is_ok());
-                        assert!(check(&[second.clone(), second]).is_ok());
+                        },
+                    };
+                    // The missing property is found on either side.
+                    for input in [[&first, &second], [&second, &first]] {
+                        let error = check(&input.map(Clone::clone)).unwrap_err();
+                        assert_eq!(error, conflict);
                     }
+                    assert!(check(&[first.clone(), first.clone()]).is_ok());
+                    assert!(check(&[second.clone(), second]).is_ok());
                 }
             }
         }
@@ -542,11 +536,9 @@ mod tests {
     /// Equal weights are one edge, whatever the order of the nodes is.
     #[test]
     fn edges_with_different_weights_are_rejected() {
-        let experiences = EDGES
-            .iter()
-            .filter(|(_, edge_type, _)| *edge_type == EdgeType::Experience)
-            .flat_map(|&(from, _, ends)| ends.iter().map(move |&to| (from, to)));
-        for (from, to) in experiences {
+        let mut experiences = edges();
+        experiences.retain(|&(_, edge_type, _)| edge_type == EdgeType::Experience);
+        for (from, _, to) in experiences {
             for (first, second) in [
                 (Some(0.5), Some(0.25)),
                 (Some(0.5), None),
@@ -607,17 +599,15 @@ mod tests {
 
     #[test]
     fn a_weight_is_finite_and_defined_by_the_data_model() {
-        for &(from, edge_type, ends) in EDGES {
-            for &to in ends {
-                let edge = Edge::new(edge_type, 0, 1).with_weight(0.5);
-                let error =
-                    (edge_type != EdgeType::Experience).then_some(EdgeError::UnexpectedWeight {
-                        from,
-                        edge_type,
-                        to,
-                    });
-                assert_eq!(check_edge(&edge, &[from, to]).err(), error);
-            }
+        for (from, edge_type, to) in edges() {
+            let edge = Edge::new(edge_type, 0, 1).with_weight(0.5);
+            let error =
+                (edge_type != EdgeType::Experience).then_some(EdgeError::UnexpectedWeight {
+                    from,
+                    edge_type,
+                    to,
+                });
+            assert_eq!(check_edge(&edge, &[from, to]).err(), error);
         }
         for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let edge = Edge::new(EdgeType::Experience, 0, 1).with_weight(weight);

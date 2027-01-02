@@ -3,14 +3,28 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::graph::{Edge, Graph, Node, Value};
-use crate::model::{EDGES, EdgeType, NodeType, PropertyType, has_weight};
+use crate::model::{EdgeType, NodeType, PropertyType, has_weight, is_edge_allowed};
 
 pub(crate) const URL: &str = "https://example.com/cigars#1";
 
-/// A valid node of every type with all its properties, and its `idf`, if it has one.
+/// Every edge of the data model with the types of its start and end nodes, also the `Raw` ones.
+pub(crate) fn edges() -> Vec<(NodeType, EdgeType, NodeType)> {
+    let mut edges = vec![];
+    for &from in NodeType::ALL {
+        for &edge_type in EdgeType::ALL {
+            let ends = NodeType::ALL.iter().copied();
+            let ends = ends.filter(|&to| is_edge_allowed(from, edge_type, to));
+            edges.extend(ends.map(|to| (from, edge_type, to)));
+        }
+    }
+    edges
+}
+
+/// A valid node of every type with all its properties, and its `idf`, if it has one. A `Raw` node
+/// and its counterpart have the same ones.
 pub(crate) fn node(node_type: NodeType) -> (Node, Option<String>) {
     let node = Node::new(node_type);
-    let (node, idf) = match node_type {
+    let (node, idf) = match node_type.without_raw() {
         NodeType::CigarBoxpressed
         | NodeType::CigarShortfiller
         | NodeType::Discontinued
@@ -91,11 +105,11 @@ pub(crate) fn graph(
         fact
     } else {
         let start = add(&mut graph, from);
-        let (_, to_start, _) = EDGES
-            .iter()
-            .find(|(first, _, ends)| *first == NodeType::Fact && ends.contains(&from))
+        let (_, to_start, _) = edges()
+            .into_iter()
+            .find(|&(first, _, end)| first == NodeType::Fact && end == from)
             .unwrap();
-        graph.add_edge(*to_start, fact, start);
+        graph.add_edge(to_start, fact, start);
         start
     };
     let end = add(&mut graph, to);

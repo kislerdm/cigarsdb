@@ -304,7 +304,7 @@ Requirements:
   - `nodes`: array of `Node`, required.
   - `edges`: array of `Edge`, required.
 - Defines the type `Node` with the attributes:
-  - `type`: node type, required, type:string, enum: the nodes defined in the [Data Model](#the-knowledge-graph), e.g., `CigarName`.
+  - `type`: node type, required, type:string, enum: the nodes defined in the [Data Model](#the-knowledge-graph), e.g., `CigarName`, and their `Raw` counter-types, e.g., `CigarNameRaw`.
   - `properties`: node properties defined in the [Data Model](#the-knowledge-graph), type:hashmap<string,any>.
 - Defines the type `Edge` with the attributes:
   - `type`: edge type, required, type:string, enum: the edges defined in the [Data Model](#the-knowledge-graph), e.g., `manufacturing`.
@@ -325,6 +325,7 @@ Requirements:
   - the edges of the same type between the same nodes, in one graph or across all graphs of the array, have the same `weight`. A `weight` that only one of them has is a difference as well. The error identifies both edges. The exact duplicates are valid, and become one edge.
   - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`. The exact duplicates of a `Fact` count as one.
   - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
+- All rules for a node type apply to its `Raw` counter-type as well: the properties, the `idf` keys, the edges and their `weight`, e.g., a `PriceRaw` is connected to exactly one `Fact`. A `Raw` node and its counterpart are different nodes, also if their `idf` is equal. The client defines the relation between both types once, and provides it to the callers.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type`, i.e. the label, and `idf` as two separate criteria, or by `type` alone if it has no key values, e.g., `Flavored`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The `idf` does not contain the `type`, so that a label can be renamed without updating any stored `idf`. The input is rejected if the caller provides `idf`.
 - `Write` takes the input as the full current state of its nodes. The logic is the same for every node type:
   - the stored active edges that start at a node of the input, and are missing in the input, are deleted: their type `<type>` is changed to `had_<type>`.
@@ -346,6 +347,8 @@ Tests:
   - every node type with its properties defined in the data model.
   - `Image` and `Video` with and without the optional property `info`, and `Review` with and without `score`, `date` and `source`.
   - every combination of the start node, edge and end node defined in the data model.
+- Verify that every node type has a `Raw` counter-type with the same properties, `idf` keys and edges, except the ones that the data model lists as types without it, e.g., `FactRaw` is an unknown type. The tests of every node type and edge include the `Raw` ones.
+- Verify that a `Raw` node and its counterpart with the same `idf` are stored as different nodes, and that the edge to one of them is deleted and restored without an effect on the other one, use the in-memory database.
 - Verify `Write` failure if `nodes`, or `edges` of a `Graph` is missing or empty.
 - Verify `Write` failure if the `type` of a node, or an edge does not correspond to the enum.
 - Verify `Write` failure if `from`, or `to` of an edge is out of range of the `nodes` array.

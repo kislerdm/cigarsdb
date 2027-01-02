@@ -127,7 +127,18 @@ fn rejects_graph_without_nodes_or_edges() {
 
 #[test]
 fn rejects_unknown_node_type() {
-    for node_type in ["Cigar", "cigarName", "Fact ", ""] {
+    for node_type in [
+        "Cigar",
+        "cigarName",
+        "Fact ",
+        "",
+        // the data model defines no `Raw` counter-type for them
+        "FactRaw",
+        "FlavoredRaw",
+        "CigarBrandFamilyRaw",
+        "CigarBrandRawRaw",
+        "Raw",
+    ] {
         assert_eq!(
             node_error(Node::new(node_type).with("v", "x")),
             NodeError::UnknownType
@@ -344,6 +355,28 @@ fn rejects_combination_not_in_the_data_model() {
     );
 }
 
+/// A `Raw` node has the edges of its counter-type only.
+#[test]
+fn rejects_an_edge_of_a_raw_node_that_its_counter_type_does_not_have() {
+    use NodeType::{CigarBrandRaw, CigarNameRaw, Fact, VitolaRaw};
+    for (node_type, edge_type, from, to, start, end) in [
+        (CigarBrandRaw, EdgeType::Shape, 0, 2, Fact, CigarBrandRaw),
+        (VitolaRaw, EdgeType::Id, 0, 2, Fact, VitolaRaw),
+        (VitolaRaw, EdgeType::Shape, 2, 0, VitolaRaw, Fact),
+        (CigarNameRaw, EdgeType::Id, 2, 2, CigarNameRaw, CigarNameRaw),
+    ] {
+        let node = Node::new(node_type).with("v", "x");
+        assert_eq!(
+            edge_error(node, Edge::new(edge_type, from, to)),
+            EdgeError::NotInDataModel {
+                from: start,
+                edge_type,
+                to: end,
+            }
+        );
+    }
+}
+
 /// `CigarBrandFamily-[:sub]->CigarBrand` has no other direction, and no other start or end.
 #[test]
 fn rejects_a_wrong_hierarchy_of_the_brands() {
@@ -387,6 +420,15 @@ fn price() -> Node {
         .with("lastCheckedAt", 1_767_139_200_i64)
         .with("shopName", "Shop")
         .with("unit", 20)
+}
+
+/// The node of the `Raw` counter-type with the same properties.
+fn raw(node: Node) -> Node {
+    let node_type: NodeType = node.r#type.parse().unwrap();
+    Node {
+        r#type: node_type.raw().unwrap().into(),
+        ..node
+    }
 }
 
 fn description(v: &str) -> Node {
@@ -454,6 +496,7 @@ fn text_and_price_require_exactly_one_fact() {
         (EdgeType::TextInfo, description("Great stick")),
         (EdgeType::TextInfo, review("Great stick")),
         (EdgeType::Price, price()),
+        (EdgeType::Price, raw(price())),
     ] {
         let node_type = node.r#type.clone();
         assert_eq!(node_error(node.clone()), NodeError::NotOneFact { facts: 0 });
@@ -536,13 +579,15 @@ fn conflicts() -> Vec<(EdgeType, Node, Node, &'static str, String)> {
             ));
         }
     }
-    cases.push((
-        EdgeType::Price,
-        price(),
-        price().with("lastCheckedAt", 1_767_225_600_i64),
-        "lastCheckedAt",
-        "https://example.com/cigars#1Shop12.5EUR20".to_owned(),
-    ));
+    for price in [price(), raw(price())] {
+        cases.push((
+            EdgeType::Price,
+            price.clone(),
+            price.with("lastCheckedAt", 1_767_225_600_i64),
+            "lastCheckedAt",
+            "https://example.com/cigars#1Shop12.5EUR20".to_owned(),
+        ));
+    }
     cases
 }
 
@@ -678,6 +723,9 @@ fn equal_idf_of_different_types_is_valid() {
             named(EdgeType::Id, NodeType::CigarBrand, "Nicaragua"),
         ],
         [gauge, length].map(|node| graph_with_end(EdgeType::Shape, node)),
+        // different properties of a `Raw` node and its counterpart
+        [raw(price()).with("lastCheckedAt", 1), price()]
+            .map(|node| graph_with_end(EdgeType::Price, node)),
         [
             named(EdgeType::TextInfo, NodeType::Description, "Great stick"),
             graph_with_end(EdgeType::TextInfo, review("Bad stick")),
