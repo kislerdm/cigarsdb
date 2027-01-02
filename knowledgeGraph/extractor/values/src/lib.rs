@@ -7,7 +7,7 @@ mod placeholder;
 mod shape;
 mod tobacco;
 
-pub use placeholder::{is_german_placeholder, is_placeholder};
+pub use placeholder::is_placeholder;
 pub use shape::{INCH, millimetres, millimetres_per, ring_gauge};
 pub use tobacco::{Tobacco, tobacco};
 

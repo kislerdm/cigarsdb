@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 
 use adapter_repo_graph::{Edge, EdgeType, Graph, Node, NodeType, validate};
-use extractor_values::{Tobacco, is_german_placeholder, is_placeholder};
+use extractor_values::{Tobacco, is_placeholder};
 
 use crate::page::{Aroma, Attributes, Brand, Cigar, MagazineRating, Offer, Series};
 
@@ -156,7 +156,7 @@ pub fn cigar_graph(cigar: &Cigar, stamp: &Stamp) -> Result<Conversion, NoGraph> 
 
 /// The value, unless it is missing, or a placeholder.
 fn stated(value: Option<&str>) -> Option<&str> {
-    value.filter(|value| !is_placeholder(value) && !is_german_placeholder(value))
+    value.filter(|value| !is_placeholder(value))
 }
 
 /// The length in millimetres of "5.625 inches / 14.29 cm": of the first of the two that can be

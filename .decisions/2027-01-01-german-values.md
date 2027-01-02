@@ -1,1 +1,1 @@
-extractor_values knows the German countries. The German placeholders, e.g. "ohne" and "nein", are apart: only German sources use them.
+extractor_values knows the German countries. Its separate German placeholders are reverted by 2027-01-02-single-placeholder.
