@@ -296,7 +296,7 @@ Requirements:
   - `path`: where to store the relate `.rl` file in the filesystem, required, type:string. The extension `.rl` is required, `:memory:` keeps the data in memory only.
   - `runID`: the ID of the execution, required, type:string. It matches the `runID` of the `logging` component.
   - `gitSha`: version of the app, the SHA of its git commit, required, type:string. It matches the `gitSha` of the `logging` component.
-- Opens the database at `path`, and creates it if it does not exist.
+- Opens the database at `path`, and creates it if it does not exist. A database that was created before a node type was added to the data model is opened as well, with its data preserved.
 - Defines the `Client` with the methods:
   - `Write`: takes the array of `Graph` object to store, and returns the error/exception only.
   - `Read`: takes the argument `filter`, optional, type:`Filter`, and returns the array of `Graph` object, and the error/exception as the second output.
@@ -325,7 +325,7 @@ Requirements:
   - the edges of the same type between the same nodes, in one graph or across all graphs of the array, have the same `weight`. A `weight` that only one of them has is a difference as well. The error identifies both edges. The exact duplicates are valid, and become one edge.
   - `Description`, `Review` and `Price` are connected to exactly one `Fact` of the same `Graph`. The exact duplicates of a `Fact` count as one.
   - the nodes with the same `type` and `idf`, in one graph or across all graphs of the array, have the same properties. A property that only one of them has is a difference as well. The error identifies both nodes. The exact duplicates are valid, and become one node.
-- All rules for a node type apply to its `Raw` counter-type as well: the properties, the `idf` keys, the edges and their `weight`, e.g., a `PriceRaw` is connected to exactly one `Fact`. A `Raw` node and its counterpart are different nodes, also if their `idf` is equal. The client defines the relation between both types once, and provides it to the callers.
+- All rules for a node type apply to its `Raw` counter-type as well: the properties, the `idf` keys, the edges and their `weight`, e.g., a `PriceRaw` is connected to exactly one `Fact`. A `Raw` node and its counterpart are different nodes, also if their `idf` is equal. Both can be in the same call, e.g., connected to the same `Fact`: `Write` does not restrict which of them a database has. The client defines the relation between both types once, and provides it to the callers.
 - `Write` calculates `idf` of every node as defined in the [Data Model](#the-knowledge-graph), and merges the nodes by `type`, i.e. the label, and `idf` as two separate criteria, or by `type` alone if it has no key values, e.g., `Flavored`: it creates the node if none exists, and sets the properties of the existing node to the ones of the input otherwise. A property that is missing in the input is removed from the existing node. The logic is the same for every node type. The `idf` does not contain the `type`, so that a label can be renamed without updating any stored `idf`. The input is rejected if the caller provides `idf`.
 - `Write` takes the input as the full current state of its nodes. The logic is the same for every node type:
   - the stored active edges that start at a node of the input, and are missing in the input, are deleted: their type `<type>` is changed to `had_<type>`.
@@ -343,6 +343,7 @@ Tests:
 - Verify `repoGraph` init failure if required arguments not provided.
 - Verify `repoGraph` init failure if `path` cannot be accessed.
 - Verify that the database is created if `path` does not exist, and that the existing data are preserved if it does.
+- Verify that a database that was created before the `Raw` types is opened with its data preserved and accepts them, and that opening it again does not change the file.
 - Verify `Write` success given the valid input, use the in-memory database:
   - every node type with its properties defined in the data model.
   - `Image` and `Video` with and without the optional property `info`, and `Review` with and without `score`, `date` and `source`.

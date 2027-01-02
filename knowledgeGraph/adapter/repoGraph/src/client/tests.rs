@@ -372,6 +372,62 @@ fn creates_the_database_and_preserves_the_existing_data() {
     assert_eq!(count(&second, "(:Fact)"), 2);
 }
 
+/// The types that got their constraint when the database was opened.
+fn constrained_types(client: &Client) -> BTreeSet<String> {
+    let constraints = rows(
+        client,
+        "SHOW CONSTRAINTS YIELD labelsOrTypes RETURN labelsOrTypes[0]",
+    );
+    let types = constraints.iter().map(|row| row[0].as_string().unwrap());
+    types.map(Into::into).collect()
+}
+
+/// Such a database has the data, and no constraints for the types that were added later.
+#[test]
+fn opens_a_database_that_was_created_before_the_raw_types() {
+    let raw_types: Vec<_> = NodeType::ALL.iter().filter_map(|v| v.raw()).collect();
+    let mut old_edges = model_edges();
+    old_edges.retain(|(.., to)| !raw_types.contains(to));
+    let old_edges = old_edges.into_iter();
+    let old_input: Vec<_> = old_edges
+        .map(|(from, edge_type, to)| graph(from, edge_type, to).0)
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.rl");
+    let path = path.to_str().unwrap();
+
+    let old = open(path, RUN);
+    let all_types = constrained_types(&old);
+    for raw in &raw_types {
+        rows(&old, &format!("DROP CONSTRAINT {raw}_idf"));
+    }
+    let old_types = constrained_types(&old);
+    assert_eq!(old_types.len(), all_types.len() - raw_types.len());
+    old.write(&old_input).unwrap();
+    let before = dump(&old);
+    drop(old);
+
+    let client = open(path, "run-2");
+    assert_eq!(constrained_types(&client), all_types);
+    assert_eq!(dump(&client), before);
+    drop(client);
+
+    // Nothing is missing anymore: the file stays as it is.
+    let file = std::fs::read(path).unwrap();
+    drop(open(path, "run-3"));
+    assert!(std::fs::read(path).unwrap() == file, "the file has changed");
+
+    let client = open(path, "run-4");
+    client.write(&full_input()).unwrap();
+    for &node_type in NodeType::ALL {
+        let (node, idf) = node(node_type);
+        assert_eq!(
+            stored(&client, node_type),
+            [expected(&node, idf.as_deref())]
+        );
+    }
+}
+
 #[test]
 fn values_and_previous_states_survive_reopening() {
     let texts = [
