@@ -4,13 +4,15 @@ use adapter_repo_graph::{Node, NodeType, Value};
 use extractor_values::is_placeholder;
 use regex::Regex;
 
-use crate::tables::{TableError, Tables, Target, scan};
+use crate::tables::{Files, TableError, Tables, Target, scan};
 use crate::text::{capitalise, clean, key, spacing};
 
 /// Larger ring gauges are mistakes, e.g. a length.
 const LARGEST_RING_GAUGE: i64 = 100;
 /// A tobacco text with more words is a sentence, e.g. of a description.
 const LONGEST_TOBACCO: usize = 12;
+/// The packagings that are cut off a name. More of them are no name of a cigar.
+const MOST_PACKAGINGS: usize = 10;
 /// What is left at the end of a name after its packaging was cut off.
 const NAME_SEPARATORS: [char; 7] = [' ', '|', ',', '/', '–', '-', '('];
 
@@ -28,6 +30,7 @@ pub enum RulesError {
 pub(crate) enum Known {
     /// Also if the type has no table.
     Yes,
+    /// Some words are not in the tables, or they are, but a rule leaves them out.
     Partly,
     No,
 }
@@ -69,7 +72,7 @@ pub(crate) struct Rules {
     tables: Tables,
     /// "U.S." and "U.S.A." in a key.
     usa: Regex,
-    /// An age, e.g. "5-year", or "3-6 years".
+    /// An age, e.g. "5-year", "2.5 years", or "3-6 years".
     age: Regex,
     /// A length and a ring gauge, e.g. `6" x 50`.
     dimensions: Regex,
@@ -82,7 +85,7 @@ pub(crate) struct Rules {
 }
 
 impl Rules {
-    pub(crate) fn new() -> Result<Self, RulesError> {
+    pub(crate) fn new(files: &Files) -> Result<Self, RulesError> {
         // the order matters: the first alternative that matches wins
         let packaging = [
             r"(single|box|pack|bundle|tin|case|sleeve|cabinet|jar|carton|bag|sampler|display)s? of [0-9]+( total)?( cigars)?",
@@ -93,9 +96,11 @@ impl Rules {
         ]
         .join("|");
         Ok(Self {
-            tables: Tables::new()?,
+            tables: Tables::new(files)?,
             usa: Regex::new(r"\bu s( a)?\b")?,
-            age: Regex::new(r"(?i)\b(?:([0-9]{1,2})\s*(?:-|–|to)\s*)?([0-9]{1,2})[\s-]*years?\b")?,
+            age: Regex::new(
+                r"(?i)\b(?:([0-9]{1,2}(?:[.,][0-9])?)\s*(?:-|–|to)\s*)?([0-9]{1,2}(?:[.,][0-9])?)[\s-]*years?\b",
+            )?,
             dimensions: Regex::new(r#"[0-9]+(\.[0-9]+)?\s*["”]?\s*[xX×]\s*[0-9]+(\.[0-9]+)?"#)?,
             box_pressed: Regex::new(r"\b(box press(ed)?|bp|boxpressed)\b")?,
             vitola_additions: Regex::new(
@@ -151,16 +156,17 @@ impl Rules {
     /// The name without the packaging at its end, e.g. "No. 2" of "No. 2 - Box of 25".
     fn name(&self, text: &str) -> String {
         let mut name = spacing(text);
-        loop {
+        for _ in 0..MOST_PACKAGINGS {
             let cut = self.packaging.replace(&name, "$before");
             let cut = cut.trim_end_matches(NAME_SEPARATORS).to_owned();
             let letters = |pair: &[u8]| pair.iter().all(u8::is_ascii_alphabetic);
             // a name of nothing but the packaging stays
             if cut == name || !cut.as_bytes().windows(2).any(letters) {
-                return name;
+                break;
             }
             name = cut;
         }
+        name
     }
 
     fn strength(&self, text: &str) -> Reading {
@@ -200,6 +206,7 @@ impl Rules {
         let words = self.usa.replace_all(&words, "usa");
         let scan = scan(&words, &[&self.tables.tobacco, &self.tables.country]);
         let mut targets = vec![];
+        let mut left_out = false;
         for (phrase, found) in &scan.found {
             for target in *found {
                 let country = target.node_type == NodeType::Country;
@@ -208,23 +215,27 @@ impl Rules {
                 let ambiguous =
                     prose && (!(country || leaf_type) || ["us", "american"].contains(&&**phrase));
                 if ambiguous || (country && no_country) {
-                    continue;
+                    left_out = true;
+                } else {
+                    targets.push(target.clone());
                 }
-                targets.push(target.clone());
             }
         }
         targets.extend(self.ages(text));
-        let known = known(targets.is_empty(), scan.rest);
+        let known = known(targets.is_empty(), scan.rest || left_out);
         Reading::new(targets, known)
     }
 
     fn ages(&self, text: &str) -> impl Iterator<Item = Target> {
         self.age.captures_iter(text).map(|age| {
-            let years = |group| age.get(group).and_then(|m| m.as_str().parse::<u8>().ok());
+            let years = |group| -> Option<f64> {
+                let years = age.get(group)?.as_str().replace(',', ".");
+                years.parse().ok()
+            };
             let to = years(2).unwrap_or_default();
             let v = match years(1) {
                 Some(from) if from < to => format!("{from}-{to} years"),
-                _ if to == 1 => "1 year".to_owned(),
+                _ if (to - 1.0).abs() < f64::EPSILON => "1 year".to_owned(),
                 _ => format!("{to} years"),
             };
             Target::new(NodeType::CigarTobaccoAge, v)
@@ -233,7 +244,9 @@ impl Rules {
 
     /// The vitola, and whether it is box-pressed.
     fn vitola(&self, text: &str) -> Reading {
-        let words = key(&self.dimensions.replace_all(&text.replace('_', " "), " "));
+        let without_size = text.replace('_', " ");
+        let without_size = self.dimensions.replace_all(&without_size, " ");
+        let words = key(&without_size);
         let box_pressed = self
             .box_pressed
             .is_match(&words)
@@ -244,10 +257,14 @@ impl Rules {
             let v = targets.first().and_then(|target| target.v.as_deref());
             v.map_or(0, str::len)
         };
-        let scan = scan(&words, &[&self.tables.vitola]);
-        let found = scan.found.iter().map(|(_, targets)| *targets);
-        if let Some(vitola) = found.rev().max_by_key(|targets| length(targets)) {
-            return Reading::new(vitola.iter().cloned().chain(box_pressed), Known::Yes);
+        let tables = [&self.tables.vitola];
+        let found = scan(&words, &tables).found;
+        let mut vitolas = found.iter().map(|&(_, targets)| targets);
+        if let Some(vitola) = vitolas.clone().rev().max_by_key(|targets| length(targets)) {
+            let others = vitolas.any(|other| other != vitola);
+            let name = key(&self.vitola_additions.replace_all(&without_size, " "));
+            let known = known(false, others || scan(&name, &tables).rest);
+            return Reading::new(vitola.iter().cloned().chain(box_pressed), known);
         }
 
         let vitola = self.unknown_vitola(text);
@@ -307,6 +324,8 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+    use crate::fixtures::FILES;
+    use crate::tables::EMBEDDED;
 
     /// The nodes of a raw value as "type: value", or "type" without a value, and how known it is.
     fn read(rules: &Rules, raw_type: NodeType, v: &str) -> (Vec<String>, Known) {
@@ -323,7 +342,11 @@ mod tests {
     }
 
     fn check(raw_type: NodeType, cases: &[(&str, &[&str], Known)]) {
-        let rules = Rules::new().unwrap();
+        check_with(&FILES, raw_type, cases);
+    }
+
+    fn check_with(files: &Files, raw_type: NodeType, cases: &[(&str, &[&str], Known)]) {
+        let rules = Rules::new(files).unwrap();
         for (v, nodes, known) in cases {
             let (got, got_known) = read(&rules, raw_type, v);
             assert_eq!(got, *nodes, "{raw_type} {v}");
@@ -405,11 +428,11 @@ mod tests {
                     &["CigarTobaccoLeafType: Criollo 98"],
                     Known::Yes,
                 ),
-                // the origin of the seed is no origin of the tobacco
+                // the origin of the seed is no origin of the tobacco: both countries are left out
                 (
                     "Nicaraguan Cuban-Seed",
                     &["CigarTobaccoLeafType: Cuban Seed"],
-                    Known::Yes,
+                    Known::Partly,
                 ),
                 ("Short Filler", &["CigarShortfiller"], Known::Yes),
                 ("Spanish Cedar", &[], Known::No),
@@ -429,10 +452,37 @@ mod tests {
                     Known::Partly,
                 ),
                 ("1 year", &["CigarTobaccoAge: 1 year"], Known::Partly),
+                (
+                    "2.5 years, 3,5-10 years",
+                    &[
+                        "CigarTobaccoAge: 2.5 years",
+                        "CigarTobaccoAge: 3.5-10 years",
+                    ],
+                    Known::Partly,
+                ),
+                (
+                    "Habano 99, 5 years",
+                    &["CigarTobaccoLeafType: Habano", "CigarTobaccoAge: 5 years"],
+                    Known::Partly,
+                ),
                 // a sentence: no properties, and "us" is no country
                 (
                     "the natural wrapper gives us a long and smooth smoke with Habano from Ecuador",
                     &["CigarTobaccoLeafType: Habano", "Country: Ecuador"],
+                    Known::Partly,
+                ),
+                // a sentence of known words only: the property is left out
+                (
+                    "Habano Ecuador Habano Cuba Habano Honduras Habano Nicaragua Corojo Corojo Connecticut Shade Ligero",
+                    &[
+                        "CigarTobaccoLeafType: Habano",
+                        "Country: Ecuador",
+                        "Country: Cuba",
+                        "Country: Honduras",
+                        "Country: Nicaragua",
+                        "CigarTobaccoLeafType: Corojo",
+                        "CigarTobaccoLeafType: Connecticut Shade",
+                    ],
                     Known::Partly,
                 ),
                 ("red pepper", &[], Known::No),
@@ -460,14 +510,18 @@ mod tests {
                     Known::Yes,
                 ),
                 // the most specific one, and the first of equally specific ones
-                ("Toro / Churchill", &["Vitola: Churchill"], Known::Yes),
+                ("Toro / Churchill", &["Vitola: Churchill"], Known::Partly),
                 (
                     "Robusto Belicoso Perfecto",
                     &["Vitola: Belicoso"],
-                    Known::Yes,
+                    Known::Partly,
                 ),
                 ("Torito", &["Vitola: Torito"], Known::No),
-                ("el_toro_grande", &["Vitola: Toro Grande"], Known::Yes),
+                ("el_toro_grande", &["Vitola: Toro Grande"], Known::Partly),
+                // the size, and how it is pressed and sold, are no part of the vitola
+                ("toros_toro", &["Vitola: Toro"], Known::Partly),
+                ("Toro, toro", &["Vitola: Toro"], Known::Yes),
+                ("Toro (en Tubo) 6 x 52", &["Vitola: Toro"], Known::Yes),
                 ("wide_load", &["Vitola: Wide Load"], Known::No),
                 ("Wide Load (Tubos)", &["Vitola: Wide Load"], Known::No),
                 (
@@ -504,7 +558,7 @@ mod tests {
         );
     }
 
-    /// The user's decision: these stay flavours of their own.
+    /// The user's decision: these stay flavours of their own. It is verified for the embedded table.
     #[test]
     fn variations_of_coffee_and_chocolate_stay_separate() {
         for (flavor, raws) in [
@@ -531,7 +585,8 @@ mod tests {
         ] {
             let node = format!("Flavor: {flavor}");
             for raw in raws {
-                check(NodeType::FlavorRaw, &[(raw, &[&node], Known::Yes)]);
+                let case = (*raw, &[node.as_str()][..], Known::Yes);
+                check_with(&EMBEDDED, NodeType::FlavorRaw, &[case]);
             }
         }
     }
@@ -596,9 +651,19 @@ mod tests {
         );
     }
 
+    /// The time to read a name stays proportional to its length.
+    #[test]
+    fn a_name_loses_a_limited_number_of_packagings() {
+        let name = format!("Toro{}", " Single".repeat(MOST_PACKAGINGS + 2));
+        check(
+            NodeType::CigarNameRaw,
+            &[(&name, &["CigarName: Toro Single Single"], Known::Yes)],
+        );
+    }
+
     #[test]
     fn numbers_are_copied() {
-        let rules = Rules::new().unwrap();
+        let rules = Rules::new(&FILES).unwrap();
         let gauge = |v: i32| {
             let node = Node::new(NodeType::RingGaugeRaw).with("v", v);
             rules.read(NodeType::RingGaugeRaw, &node)
@@ -618,7 +683,7 @@ mod tests {
 
     #[test]
     fn the_types_without_rules_keep_their_texts() {
-        let rules = Rules::new().unwrap();
+        let rules = Rules::new(&FILES).unwrap();
         let types = [
             NodeType::CigarSeriesRaw,
             NodeType::CigarManufacturerRaw,

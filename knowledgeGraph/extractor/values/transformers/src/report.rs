@@ -25,8 +25,10 @@ pub struct Report {
     /// The values that are not in the tables. Brands, vitolas and flavours are taken over with
     /// another spacing and case only.
     pub unknown: BTreeSet<RawValue>,
-    /// The values with some words that are in the tables, and others that are not. The normalized
-    /// nodes hold only what is in the tables.
+    /// The values that are taken over in part only: some of their words are not in the tables, or a
+    /// rule leaves them out, e.g. the country of a "Nicaraguan Cuban Seed", or the second vitola of
+    /// "Toro / Churchill". What is no part of the value is not reported, i.e. the packaging of a name,
+    /// and the size, the box-pressing and the tube of a vitola.
     pub partly_known: BTreeSet<RawValue>,
     /// The normalized nodes that are left out, because the data model defines no edge for them.
     pub without_edge: BTreeSet<RawValue>,

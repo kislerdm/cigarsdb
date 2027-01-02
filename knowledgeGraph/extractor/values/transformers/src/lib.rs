@@ -14,20 +14,20 @@
 //!         .with("url", "https://example.com/cigars#no-2")
 //!         .with("createdAt", 1_767_139_200_i64),
 //! );
-//! let wrapper = graph.add_node(
-//!     Node::new(NodeType::CigarTobaccoLeafTypeRaw).with("v", "Ecuadorian Habano Maduro"),
-//! );
-//! graph.add_edge(EdgeType::Wrapper, fact, wrapper);
+//! let strength = graph.add_node(Node::new(NodeType::CigarStrengthRaw).with("v", "Medium - Full"));
+//! graph.add_edge(EdgeType::Experience, fact, strength);
 //!
 //! let transformer = Transformer::new()?;
-//! // the `Fact`, and its wrapper: the country, the leaf type and the property
+//! // the `Fact`, and its `CigarStrength`
 //! let vault = transformer.normalize(&graph)?.graph.ok_or("no edges")?;
-//! assert_eq!(vault.nodes.len(), 4);
+//! assert_eq!(vault.nodes.len(), 2);
 //! // the same, next to the `Raw` node
-//! assert_eq!(transformer.extend(&graph)?.graph.nodes.len(), 5);
+//! assert_eq!(transformer.extend(&graph)?.graph.nodes.len(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+#[cfg(test)]
+mod fixtures;
 mod report;
 mod rules;
 mod tables;

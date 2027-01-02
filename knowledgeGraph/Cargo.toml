@@ -17,7 +17,6 @@ adapter_cli = { path = "adapter/cli" }
 adapter_http = { path = "adapter/http" }
 adapter_logging = { path = "adapter/logging" }
 adapter_repo_graph = { path = "adapter/repoGraph" }
-extractor_transformers = { path = "extractor/values/transformers" }
 extractor_values = { path = "extractor/values" }
 
 async-trait = "0.1.95"

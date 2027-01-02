@@ -1,5 +1,8 @@
 //! Applies the rules to a graph.
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -9,6 +12,7 @@ use adapter_repo_graph::{
 
 use crate::report::{RawValue, Report};
 use crate::rules::{Known, Rules, RulesError};
+use crate::tables::EMBEDDED;
 
 /// Normalizes the graphs of a source. Create one, and use it for all graphs.
 #[derive(Debug)]
@@ -20,7 +24,7 @@ pub struct Transformer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Normalized {
     /// `None` if no edge is left, e.g. of a `Fact` that has nothing but placeholders: a graph
-    /// without edges cannot be written.
+    /// without edges cannot be written. The edges that the vault has of such a `Fact` stay there.
     pub graph: Option<Graph>,
     pub report: Report,
 }
@@ -44,7 +48,7 @@ impl Transformer {
     /// Returns an error if an embedded table or pattern is invalid. The tests prevent it.
     pub fn new() -> Result<Self, RulesError> {
         Ok(Self {
-            rules: Rules::new()?,
+            rules: Rules::new(&EMBEDDED)?,
         })
     }
 
@@ -53,10 +57,9 @@ impl Transformer {
     ///
     /// # Errors
     ///
-    /// Returns an error if the graph does not follow the data model.
+    /// Same as [`Self::extend`].
     pub fn normalize(&self, graph: &Graph) -> Result<Normalized, ValidationError> {
-        let Extended { graph, report } = self.extend(graph)?;
-        let types = node_types(&graph)?;
+        let (Extended { graph, report }, types) = self.extend_with_types(graph)?;
         Ok(Normalized {
             graph: without_raw(graph, &types),
             report,
@@ -68,8 +71,19 @@ impl Transformer {
     ///
     /// # Errors
     ///
-    /// Returns an error if the graph does not follow the data model.
+    /// Returns an error if the graph does not follow the data model, or if a node of it contradicts a
+    /// normalized one, e.g. a `Price` and a `PriceRaw` of one `Fact` with different `lastCheckedAt`.
+    /// The index of the normalized node is the one that it would have in the result.
     pub fn extend(&self, graph: &Graph) -> Result<Extended, ValidationError> {
+        let (extended, _) = self.extend_with_types(graph)?;
+        Ok(extended)
+    }
+
+    /// The extended graph, and the types of its nodes.
+    fn extend_with_types(
+        &self,
+        graph: &Graph,
+    ) -> Result<(Extended, Vec<NodeType>), ValidationError> {
         let types = node_types(graph)?;
         let mut extension = Extension::new(graph, &types);
         let mut incoming: HashMap<usize, Vec<&Edge>> = HashMap::new();
@@ -83,10 +97,9 @@ impl Transformer {
                 self.add_normalized(&mut extension, &mut report, node, raw_type, edges);
             }
         }
-        Ok(Extended {
-            graph: extension.graph,
-            report,
-        })
+        let graph = extension.graph;
+        let types = node_types(&graph)?;
+        Ok((Extended { graph, report }, types))
     }
 
     /// Adds the normalized nodes of the `Raw` node with the edges that end at it.

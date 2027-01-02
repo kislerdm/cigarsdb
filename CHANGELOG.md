@@ -39,7 +39,7 @@
 - Added the German names of the countries, "Haiti" and "Iran", and the German placeholders, e.g. "unbekannt / geheim", to the library `values` of the extractors; the placeholders of all languages are recognised in every source.
 - Added the hierarchy of the cigar brands to the data model and the adapter `repoGraph`: the node `CigarBrandFamily`, and the edge `sub` from a family to its brands.
 - Added the `Raw` node types of the databases of the sources, e.g. `CigarBrandRaw`, and the transformers that normalize them for the vault, to the specification in `README.md`; the adapter `repoGraph` accepts the `Raw` types next to the other ones, the extractors do not write them yet.
-- Added the library `transformers` of the extractors: it turns the `Raw` nodes of a source into the normalized nodes of the vault with their edges, either instead of the `Raw` nodes or next to them, and reports the values that are left out or not in the tables. The mapping of the brands, countries, strengths, tobaccos, vitolas and flavours is defined in csv files. No app runs it yet.
+- Added the library `transformers` of the extractors: it turns the `Raw` nodes of a source into the normalized nodes of the vault with their edges, either instead of the `Raw` nodes or next to them, and reports the values that are left out, taken over in part only, or not in the tables. The mapping of the brands, countries, strengths, tobaccos, vitolas and flavours is defined in csv files. No app runs it yet.
 
 ## 0.5.0 - 2026-11-23
 

@@ -9,13 +9,26 @@ use adapter_repo_graph::{Node, NodeType, UnknownType};
 
 use crate::text::key;
 
-const COUNTRY: &str = include_str!("../tables/country.csv");
-const STRENGTH: &str = include_str!("../tables/strength.csv");
-const TOBACCO: &str = include_str!("../tables/tobacco.csv");
-const VITOLA: &str = include_str!("../tables/vitola.csv");
-const FLAVOR: &str = include_str!("../tables/flavor.csv");
-/// The file in the root of the repository that the user edits.
-const BRANDS: &str = include_str!("../../../../../cigarBrandGroups.csv");
+/// The contents of the csv files.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Files {
+    pub(crate) country: &'static str,
+    pub(crate) strength: &'static str,
+    pub(crate) tobacco: &'static str,
+    pub(crate) vitola: &'static str,
+    pub(crate) flavor: &'static str,
+    /// The file in the root of the repository that the user edits.
+    pub(crate) brands: &'static str,
+}
+
+pub(crate) const EMBEDDED: Files = Files {
+    country: include_str!("../tables/country.csv"),
+    strength: include_str!("../tables/strength.csv"),
+    tobacco: include_str!("../tables/tobacco.csv"),
+    vitola: include_str!("../tables/vitola.csv"),
+    flavor: include_str!("../tables/flavor.csv"),
+    brands: include_str!("../../../../../cigarBrandGroups.csv"),
+};
 
 /// Separates several values in one row, e.g. "Honey; Berry".
 const SEPARATOR: char = ';';
@@ -282,19 +295,19 @@ pub(crate) struct Tables {
 }
 
 impl Tables {
-    pub(crate) fn new() -> Result<Self, TableError> {
+    pub(crate) fn new(files: &Files) -> Result<Self, TableError> {
         Ok(Self {
-            country: Table::of_type("country", COUNTRY, "Country.v", NodeType::Country)?,
+            country: Table::of_type("country", files.country, "Country.v", NodeType::Country)?,
             strength: Table::of_type(
                 "strength",
-                STRENGTH,
+                files.strength,
                 "CigarStrength.v",
                 NodeType::CigarStrength,
             )?,
-            tobacco: Table::of_types("tobacco", TOBACCO)?,
-            vitola: Table::of_type("vitola", VITOLA, "Vitola.v", NodeType::Vitola)?,
-            flavor: Table::of_types("flavor", FLAVOR)?,
-            brand: Table::of_brands("cigarBrandGroups", BRANDS)?,
+            tobacco: Table::of_types("tobacco", files.tobacco)?,
+            vitola: Table::of_type("vitola", files.vitola, "Vitola.v", NodeType::Vitola)?,
+            flavor: Table::of_types("flavor", files.flavor)?,
+            brand: Table::of_brands("cigarBrandGroups", files.brands)?,
         })
     }
 }
@@ -303,16 +316,17 @@ impl Tables {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use std::collections::BTreeSet;
-
     use adapter_repo_graph::{EdgeType, Graph, is_edge_allowed, validate};
 
     use super::*;
+    use crate::fixtures::FILES;
+    use crate::rules::{Known, Rules};
+    use crate::text::spacing;
 
     /// Fails on a duplicate key, an unknown type, an empty key, and a wrong value in any table.
     #[test]
     fn the_embedded_tables_are_valid() {
-        let tables = Tables::new().unwrap();
+        let tables = Tables::new(&EMBEDDED).unwrap();
         for (table, types) in [
             (&tables.country, &[NodeType::Country][..]),
             (&tables.strength, &[NodeType::CigarStrength]),
@@ -321,7 +335,9 @@ mod tests {
                 &[
                     NodeType::CigarTobaccoLeafType,
                     NodeType::CigarTobaccoProperty,
+                    NodeType::CigarTobaccoAge,
                     NodeType::CigarShortfiller,
+                    NodeType::Country,
                 ],
             ),
             (&tables.vitola, &[NodeType::Vitola]),
@@ -329,10 +345,9 @@ mod tests {
             (&tables.brand, &[NodeType::CigarBrand]),
         ] {
             assert!(!table.entries.is_empty());
-            let targets = table.entries.values().flatten();
-            let got: BTreeSet<_> = targets.clone().map(|target| target.node_type).collect();
-            assert_eq!(got, types.iter().copied().collect());
-            for target in targets {
+            for target in table.entries.values().flatten() {
+                assert!(types.contains(&target.node_type), "{target:?}");
+                assert!(target.v.as_ref().is_none_or(|v| *v == spacing(v)));
                 let mut graph = Graph::default();
                 let fact = graph.add_node(
                     Node::new(NodeType::Fact)
@@ -350,10 +365,74 @@ mod tests {
         }
     }
 
+    /// The raw values of the rows that do not give the nodes of their row, e.g. of a key that is a
+    /// placeholder, or that another rule changes before it is compared.
+    fn rows_without_effect(files: &Files) -> Vec<String> {
+        let rules = Rules::new(files).unwrap();
+        let tables = Tables::new(files).unwrap();
+        let mut without_effect = vec![];
+        for (raw_type, table, csv, column) in [
+            (NodeType::CountryRaw, &tables.country, files.country, "key"),
+            (
+                NodeType::CigarStrengthRaw,
+                &tables.strength,
+                files.strength,
+                "key",
+            ),
+            (
+                NodeType::CigarTobaccoLeafTypeRaw,
+                &tables.tobacco,
+                files.tobacco,
+                "key",
+            ),
+            (NodeType::VitolaRaw, &tables.vitola, files.vitola, "key"),
+            (NodeType::FlavorRaw, &tables.flavor, files.flavor, "key"),
+            (
+                NodeType::CigarBrandRaw,
+                &tables.brand,
+                files.brands,
+                "CigarBrand.v",
+            ),
+        ] {
+            for (raw, []) in rows("t", csv, [column]).unwrap() {
+                let reading = rules.read(raw_type, &Node::new(raw_type).with("v", raw.as_str()));
+                let targets = table.get(&key(&raw)).unwrap().iter().cloned();
+                let targets: Vec<Node> = targets.map(Node::from).collect();
+                // another rule can add nodes, e.g. a `CigarBoxpressed`
+                let same = reading.nodes.starts_with(&targets);
+                let excluded = targets.is_empty() && !reading.nodes.is_empty();
+                if reading.known == Known::No || !same || excluded {
+                    without_effect.push(raw);
+                }
+            }
+        }
+        without_effect
+    }
+
+    #[test]
+    fn every_row_of_the_embedded_tables_has_an_effect() {
+        assert_eq!(rows_without_effect(&EMBEDDED), Vec::<String>::new());
+    }
+
+    #[test]
+    fn finds_the_rows_without_an_effect() {
+        let files = Files {
+            strength: "key,CigarStrength.v\nrich,strong\nbold+,strong\n",
+            tobacco: "key,type,v\nspanish cedar,CigarTobaccoProperty,Cedar\n",
+            vitola: "key,Vitola.v\n6 x 50,Toro\ntoro,Toro\n",
+            flavor: "key,type,v\nother,Flavor,Spice\n",
+            ..FILES
+        };
+        assert_eq!(
+            rows_without_effect(&files),
+            ["bold+", "spanish cedar", "6 x 50", "other"]
+        );
+    }
+
     /// Another spelling of the same value would stay a node of its own.
     #[test]
     fn the_values_of_a_table_have_one_spelling() {
-        let tables = Tables::new().unwrap();
+        let tables = Tables::new(&EMBEDDED).unwrap();
         for table in [
             &tables.country,
             &tables.strength,
@@ -430,13 +509,16 @@ mod tests {
 
     #[test]
     fn the_longest_key_wins() {
-        let tables = Tables::new().unwrap();
+        let tables = Tables::new(&FILES).unwrap();
         let found = |text: &str| {
             let scan = scan(text, &[&tables.vitola]);
             let phrases: Vec<_> = scan.found.into_iter().map(|(phrase, _)| phrase).collect();
             (phrases, scan.rest)
         };
-        assert_eq!(found("petit corona"), (vec!["petit corona".into()], false));
+        assert_eq!(
+            found("petite corona"),
+            (vec!["petite corona".into()], false)
+        );
         assert_eq!(
             found("corona no 1 toro"),
             (vec!["corona".into(), "toro".into()], true)

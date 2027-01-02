@@ -1,14 +1,19 @@
-//! Transformation of whole graphs through the public API.
+//! Transformation of whole graphs.
 
 #![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeSet;
 
-use adapter_repo_graph::{
-    Client, Edge, EdgeType, Graph, GraphRepository, Node, NodeType, ValidationError, has_weight,
-    is_edge_allowed, validate,
-};
-use extractor_transformers::{RawValue, Report, Transformer};
+use adapter_repo_graph::{Client, GraphRepository, NodeError};
+
+use super::*;
+use crate::fixtures::FILES;
+
+fn transformer() -> Transformer {
+    Transformer {
+        rules: Rules::new(&FILES).unwrap(),
+    }
+}
 
 fn fact(id: u8) -> Node {
     Node::new(NodeType::Fact)
@@ -61,7 +66,7 @@ fn edges(graph: &Graph) -> Vec<String> {
 /// Transforms the graph in both ways, and verifies what always applies. Returns the edges for the
 /// vault, and the report.
 fn transform(input: &Graph) -> (Vec<String>, Report) {
-    let transformer = Transformer::new().unwrap();
+    let transformer = transformer();
     let extended = transformer.extend(input).unwrap();
     validate(std::slice::from_ref(&extended.graph)).unwrap();
     // the input is a part of the result
@@ -168,7 +173,7 @@ fn the_numbers_and_prices_are_copied() {
         ),
         (EdgeType::Price, price(NodeType::PriceRaw), None),
     ]);
-    let normalized = Transformer::new().unwrap().normalize(&input).unwrap();
+    let normalized = transformer().normalize(&input).unwrap();
     assert_eq!(
         normalized.graph.unwrap(),
         graph([
@@ -360,7 +365,7 @@ fn the_nodes_of_a_fact_stay_apart() {
         input.add_edge(EdgeType::Reviews, review, brand);
     }
     transform(&input);
-    let normalized = Transformer::new().unwrap().normalize(&input).unwrap();
+    let normalized = transformer().normalize(&input).unwrap();
     let vault = normalized.graph.unwrap();
     let count = |node_type: NodeType| {
         let nodes = vault.nodes.iter();
@@ -371,6 +376,74 @@ fn the_nodes_of_a_fact_stay_apart() {
     assert_eq!(count(NodeType::Review), 2);
     assert_eq!(count(NodeType::CigarBrand), 1);
     assert_eq!(vault.edges.len(), 8);
+}
+
+/// Two facts are connected to the same nodes, and a third one has nothing but a placeholder.
+#[test]
+fn facts_share_their_nodes() {
+    let mut input = Graph::default();
+    let facts = [1, 2, 3].map(|id| input.add_node(fact(id)));
+    let earth = input.add_node(text(NodeType::FlavorRaw, "Earth"));
+    let earthy = input.add_node(text(NodeType::FlavorRaw, "Earthy"));
+    let none = input.add_node(text(NodeType::FlavorRaw, "N/A"));
+    for (from, to, weight) in [
+        (facts[0], earth, 0.25),
+        (facts[0], earthy, 0.5),
+        (facts[1], earth, 0.75),
+        (facts[2], none, 1.0),
+    ] {
+        let edge = Edge::new(EdgeType::Experience, from, to);
+        input.edges.push(edge.with_weight(weight));
+    }
+    let (_, report) = transform(&input);
+    assert_eq!(report.left_out, values(&[(NodeType::FlavorRaw, "N/A")]));
+
+    let vault = transformer().normalize(&input).unwrap().graph.unwrap();
+    let mut expected = Graph::default();
+    let facts = [1, 2, 3].map(|id| expected.add_node(fact(id)));
+    let earth = expected.add_node(text(NodeType::Flavor, "Earth"));
+    for (from, weight) in [(facts[0], 0.5), (facts[1], 0.75)] {
+        let edge = Edge::new(EdgeType::Experience, from, earth);
+        expected.edges.push(edge.with_weight(weight));
+    }
+    assert_eq!(vault, expected);
+}
+
+/// The edges of a `Raw` node are taken over where it ends them: none starts at one.
+#[test]
+fn no_edge_of_the_data_model_starts_at_a_raw_node() {
+    for &from in NodeType::ALL.iter().filter(|&&node_type| is_raw(node_type)) {
+        for &edge_type in EdgeType::ALL {
+            for &to in NodeType::ALL {
+                assert!(!is_edge_allowed(from, edge_type, to), "{from} {edge_type}");
+            }
+        }
+    }
+}
+
+/// Both would be the same node with different properties.
+#[test]
+fn rejects_a_node_that_contradicts_the_normalized_one() {
+    let current = price(NodeType::Price).with("lastCheckedAt", 1_767_139_201_i64);
+    let input = graph([
+        (EdgeType::Price, current, None),
+        (EdgeType::Price, price(NodeType::PriceRaw), None),
+    ]);
+    validate(std::slice::from_ref(&input)).unwrap();
+    let error = transformer().extend(&input).unwrap_err();
+    assert!(matches!(
+        &error,
+        ValidationError::Node {
+            node: 3,
+            reason: NodeError::Conflict {
+                property: "lastCheckedAt",
+                node: 1,
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(transformer().normalize(&input).unwrap_err(), error);
 }
 
 #[test]
@@ -422,7 +495,7 @@ fn a_graph_without_any_normalized_edge_gives_no_graph_for_the_vault() {
     let (edges, report) = transform(&input);
     assert_eq!(edges, Vec::<String>::new());
     assert_eq!(report.left_out, values(&[(NodeType::CigarBrandRaw, "N/A")]));
-    let transformer = Transformer::new().unwrap();
+    let transformer = transformer();
     assert_eq!(transformer.normalize(&input).unwrap().graph, None);
     assert_eq!(transformer.extend(&input).unwrap().graph, input);
 }
@@ -433,7 +506,7 @@ fn a_graph_without_raw_nodes_stays_as_it_is() {
         (EdgeType::Id, text(NodeType::CigarBrand, "brand  x"), None),
         (EdgeType::TextInfo, text(NodeType::Description, "y"), None),
     ]);
-    let transformer = Transformer::new().unwrap();
+    let transformer = transformer();
     assert_eq!(transformer.normalize(&input).unwrap().graph.unwrap(), input);
     assert_eq!(transformer.extend(&input).unwrap().graph, input);
 }
@@ -442,7 +515,7 @@ fn a_graph_without_raw_nodes_stays_as_it_is() {
 fn rejects_an_invalid_graph() {
     let mut input = graph([(EdgeType::Id, text(NodeType::CigarBrandRaw, "x"), None)]);
     input.add_edge(EdgeType::Id, 0, 7);
-    let transformer = Transformer::new().unwrap();
+    let transformer = transformer();
     let error = transformer.extend(&input).unwrap_err();
     assert!(matches!(error, ValidationError::Edge { edge: 1, .. }));
     assert_eq!(transformer.normalize(&input).unwrap_err(), error);
@@ -460,7 +533,7 @@ fn the_extended_graph_can_be_written() {
         ),
         (EdgeType::Price, price(NodeType::PriceRaw), None),
     ]);
-    let transformer = Transformer::new().unwrap();
+    let transformer = transformer();
     let client = Client::open(":memory:", "run-1", "e19b6ce").unwrap();
     for _ in 0..2 {
         let extended = transformer.extend(&input).unwrap().graph;
