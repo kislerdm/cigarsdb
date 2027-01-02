@@ -415,6 +415,48 @@ The component is defined in `../knowledgeGraph/extractor/values/transformers` to
 
 It transforms the results of applying the logic of the [`values`](#values) library to normalize the knowledge graph and prepare it for the merging step.
 
+Requirements:
+- It is a library of its own, the crate `extractor_transformers`: it depends on the graph types of the adapter [`repoGraph`](#repograph), and on `is_placeholder` of [`values`](#values), which stays free of adapters. It neither reads nor writes a database.
+- The mapping of the values is defined in csv files that are embedded at compile time, so that it can be changed without touching the code:
+  - `tables/country.csv`, `tables/strength.csv` and `tables/vitola.csv` map a `key` to the `v` of the normalized node, `tables/tobacco.csv` and `tables/flavor.csv` to its `type` and `v`. `v` is empty for the types without properties, e.g., `Flavored`. Several values are separated by a semicolon, e.g., "Honey; Berry".
+  - [cigarBrandGroups.csv](cigarBrandGroups.csv) maps the brands: the raw value in `CigarBrand.v`, and the normalized one in `CigarBrandGroup.v`, which is empty if the raw value is not a brand.
+  - The keys are compared without case, accents, apostrophes and other punctuation, e.g., "San-Andrés" is "san andres", and "&" is "and".
+- Defines the `Transformer` with the methods, which take a single `Graph` that follows the [Data Model](#the-knowledge-graph), and return an error otherwise:
+  - `normalize`: returns the graph for the vault: the nodes that are not `Raw`, and the normalized nodes instead of the `Raw` ones, or no graph if no edge is left, because `Write` does not accept it.
+  - `extend`: returns the input with the normalized nodes and their edges added to it: `Write` requires all edges of a `Fact` in one call.
+  - Both return the same normalized nodes, and the same report. The result is valid input of `Write`.
+- A normalized node gets the edges of its `Raw` node with the same type, direction and `weight`. If the data model does not define that edge for the type of the normalized node, the node gets the only one that it defines between both types, without a `weight` if that edge has none, e.g., `manufacturing` for the `CigarShortfiller` of a `filler`, and for the `Flavored` of a flavour. If it defines none, or several, the node is left out and reported, e.g., a `CigarTobaccoLeafType` of `withTobacco`.
+- A raw value can give several nodes, also of other types, e.g., the tobacco "Natural Connecticut Shade (Ecuadorian)" gives a `CigarTobaccoProperty`, a `CigarTobaccoLeafType` and a `Country`.
+- Equal nodes, and equal edges of a graph are merged. If the raw values of one normalized node have different `weight`s, e.g., the flavours "Earth" and "Earthy", the highest one is kept. An edge that the input has already keeps its `weight`. A `Price` is merged only if it belongs to the same `Fact`.
+- A value that `is_placeholder` recognises gives no node, whatever its type.
+- The rules per type:
+  - `CigarBrand`: the table. A brand that is not in the table keeps its text, with the spacing cleaned, and capitalised if it has no upper-case letters.
+  - `CigarName`: the packaging at the end is cut off, e.g., "- Box of 25", "(20)", or "| 5 Pack".
+  - `CigarTobaccoLeafType`, `CigarTobaccoProperty`: every leaf type, property and country of the tables that the text names, by the longest key, and its ages, e.g., "5 years", or "3-6 years". A text with "seed", or "sandwich" gives no country. A text of more than 12 words is a sentence, and gives no property.
+  - `Vitola`: the most specific, i.e. the longest, vitola of the table that the text names, without the length and ring gauge. A vitola that is not in the table keeps its text, without "box-pressed" and "tubo". "Box-pressed" gives a `CigarBoxpressed` as well.
+  - `CigarStrength`: the table. A text with several lines that differ gives no node.
+  - `Country`: every country of the table that the text names.
+  - `Flavor`: the table. A flavour that is not in the table keeps its words, capitalised. The variations of coffee, i.e. Black Coffee, Espresso and Cappuccino, and of chocolate, i.e. Dark, Milk and Very Dark Chocolate, are flavours of their own, and so are the Coffee Beans, e.g., of "roasted coffee".
+  - `Length`, `RingGauge`, `Price`: the properties are copied. A ring gauge over 100 is left out.
+  - All other types have no rules yet: only the spacing of the text is cleaned.
+- The report lists the type and the value, each once, of:
+  - `left_out`: the raw values that give no node.
+  - `unknown`: the raw values that are not in the tables.
+  - `partly_known`: the texts of a tobacco, or a country, with words that are in the tables, and others that are not.
+  - `without_edge`: the normalized nodes that are left out because of their edge.
+
+Tests:
+- Verify that the embedded tables have no duplicate, or empty key, no unknown type, no value that the type cannot have, and a single spelling of every value, and that such tables are rejected.
+- Verify the rules of every type given its raw values, and that the types without rules keep their texts.
+- Verify that the variations of coffee and of chocolate, and the coffee beans stay separate flavours.
+- Verify that every `Raw` type gives its counter-type with the same edge and `weight`, given every edge that the data model defines for it.
+- Verify the edges of the nodes of another type than the one of the raw value, and that a node without an edge in the data model is left out and reported.
+- Verify that equal nodes and edges are merged, also if their `weight` differs, and that the prices and reviews of different `Fact`s are not.
+- Verify that `extend` keeps the nodes and the edges of the input, that repeating it changes nothing, and that its normalized nodes and edges are the ones of `normalize`.
+- Verify that the results of both methods pass the validation of `repoGraph`, and that the extended graph is stored with `Write`, use the in-memory database.
+- Verify that no graph is returned for the vault if no edge is left, that a graph without `Raw` nodes stays as it is, and that an invalid graph is rejected.
+- Verify the report of the values that are left out, unknown, and partly known.
+
 ### API
 
 A single server handles all clients. The requests are routed by the path prefix:
@@ -711,6 +753,7 @@ For every source with an extractor, `mapping` maps every field of its records to
 │   │   └── website           <- webUI artifacts: templates, static assets
 │   ├── extractor             <- apps to extract the data from a source and store it to a dedicated graph, one app per source
 │   │   └── values            <- library: conversions of the source values that several extractors need
+│   │       └── transformers  <- library: transformers of the source's raw nodes into the normalized nodes of the vault
 │   └── merger                <- app to merge individual source's knowedge graphs into the main knowledge graph
 └── website
     └── lp                    <- static landing page

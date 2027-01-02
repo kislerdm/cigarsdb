@@ -327,9 +327,17 @@ impl NodeType {
     ///
     /// The nodes of a type without key values have no `idf`: they are all the same, so the type
     /// alone identifies the only one. This is the only place that tells them apart.
-    pub(crate) const fn has_idf(self) -> bool {
+    #[must_use]
+    pub const fn has_idf(self) -> bool {
         let Key { fact, own } = self.key();
         !fact.is_empty() || !own.is_empty()
+    }
+
+    /// Whether the nodes are identified by the `Fact` they are connected to, e.g. a `Price`: equal
+    /// nodes of two `Fact`s are different ones.
+    #[must_use]
+    pub const fn depends_on_fact(self) -> bool {
+        !self.key().fact.is_empty()
     }
 
     pub(crate) const fn key(self) -> Key {
@@ -443,7 +451,9 @@ const EDGES: &[(NodeType, EdgeType, &[NodeType])] = {
     ]
 };
 
-pub(crate) fn is_edge_allowed(from: NodeType, edge_type: EdgeType, to: NodeType) -> bool {
+/// Whether the data model defines the edge between the nodes of both types.
+#[must_use]
+pub fn is_edge_allowed(from: NodeType, edge_type: EdgeType, to: NodeType) -> bool {
     let (from, to) = (from.without_raw(), to.without_raw());
     EDGES
         .iter()
@@ -457,7 +467,8 @@ pub(crate) fn has_outgoing_edges(node_type: NodeType) -> bool {
 }
 
 /// Whether the data model defines the optional property `weight` for the edges of the type.
-pub(crate) const fn has_weight(edge_type: EdgeType) -> bool {
+#[must_use]
+pub const fn has_weight(edge_type: EdgeType) -> bool {
     matches!(edge_type, EdgeType::Experience)
 }
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["adapter/*", "extractor/*"]
+members = ["adapter/*", "extractor/*", "extractor/values/transformers"]
 # local databases and drafts, not a crate
 exclude = ["extractor/data"]
 
@@ -17,14 +17,17 @@ adapter_cli = { path = "adapter/cli" }
 adapter_http = { path = "adapter/http" }
 adapter_logging = { path = "adapter/logging" }
 adapter_repo_graph = { path = "adapter/repoGraph" }
+extractor_transformers = { path = "extractor/values/transformers" }
 extractor_values = { path = "extractor/values" }
 
 async-trait = "0.1.95"
 bytes = "1.12.2"
 clap = { version = "4.6.10", features = ["derive"] }
+csv = "1.4.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 http = "1.6.0"
 httpdate = "1.0.4"
+regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 relate = { version = "1.7.0", default-features = false, features = ["parquet"] }
 reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "stream", "http2"] }
 scraper = { version = "0.29.0", default-features = false, features = ["errors"] }
@@ -34,6 +37,7 @@ tempfile = "3.27.0"
 thiserror = "2.0.28"
 time = { version = "0.3.55", default-features = false, features = ["parsing"] }
 tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+unicode-normalization = "0.1.26"
 url = "2.5.9"
 uuid = { version = "1.30.1", features = ["v7"] }
 

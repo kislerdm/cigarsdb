@@ -1,0 +1,20 @@
+[package]
+name = "extractor_transformers"
+description = "Transformers of the Raw nodes of a data source into the normalized nodes of the vault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+adapter_repo_graph.workspace = true
+csv.workspace = true
+extractor_values.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true

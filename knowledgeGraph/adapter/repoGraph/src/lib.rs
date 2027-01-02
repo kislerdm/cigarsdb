@@ -37,5 +37,5 @@ mod validate;
 pub use client::{Client, GraphRepository};
 pub use error::{EdgeError, GraphError, NodeError, OpenError, ValidationError, WriteError};
 pub use graph::{Edge, Graph, Node, Value};
-pub use model::{EdgeType, NodeType, PropertyType, UnknownType};
+pub use model::{EdgeType, NodeType, PropertyType, UnknownType, has_weight, is_edge_allowed};
 pub use validate::validate;

@@ -39,19 +39,20 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 │   │   ├── repoRecommendation/ crate adapter_repo_recommendation: Postgres 19 client for user requests and feedback
 │   │   └── cli/               crate adapter_cli: common command-line interface every extractor runs through
 │   ├── extractor/<source>/    one binary crate per source in sources.yaml (extractor_<source>)
-│   ├── extractor/values/      library crate extractor_values: conversions of source values that several extractors need, and transformers from the `Raw` nodes to the ones of the vault
+│   ├── extractor/values/      library crate extractor_values: conversions of source values that several extractors need
+│   ├── extractor/values/transformers/ library crate extractor_transformers: transformers from the `Raw` nodes of a source to the ones of the vault, with the tables of the mapping in `tables/`
 │   ├── merger/                crate merger: AWS Lambda merging one source .rl into the vault
 │   └── api/                   crate api: AWS Lambda serving HTML, JSON and MCP
 │       └── website/           web UI artifacts (htmx): templates/, static/
 ├── website/
 │   └── lp/                    static landing page deployed to GitHub Pages
-├── cigarBrandGroups.csv       draft mapping of the brands as the sources spell them (column `CigarBrand.v`) to the `CigarBrand` of the vault (column `CigarBrandGroup.v`)
+├── cigarBrandGroups.csv       draft mapping of the brands as the sources spell them (column `CigarBrand.v`) to the `CigarBrand` of the vault (column `CigarBrandGroup.v`), embedded in `extractor_transformers`
 └── sources.yaml               list of data sources
 ```
 
 Directory names are camelCase as shown. Crate (package) names are snake_case as shown.
 
-Dependency direction: `extractor/*`, `merger`, `api` → `adapter/*`. Adapter crates never depend on the apps, and apps never depend on each other. The extractors may depend on the library `extractor/values`, which depends on no app and no adapter. Only `adapter_repo_graph` imports `relate`; only `adapter_repo_recommendation` talks to Postgres; only `adapter_http` makes outbound HTTP calls to data sources.
+Dependency direction: `extractor/*`, `merger`, `api` → `adapter/*`. Adapter crates never depend on the apps, and apps never depend on each other. The extractors may depend on the library `extractor/values`, which depends on no app and no adapter. The library `extractor/values/transformers` depends on `extractor/values`, and on `adapter/repoGraph` for the types of the graph; no app depends on it yet, see the open decisions. Only `adapter_repo_graph` imports `relate`; only `adapter_repo_recommendation` talks to Postgres; only `adapter_http` makes outbound HTTP calls to data sources.
 
 ## Toolchain
 
