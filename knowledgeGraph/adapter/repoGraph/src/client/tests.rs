@@ -617,7 +617,6 @@ fn ends_with_the_same_idf() -> Vec<(FactEnds, Option<&'static str>)> {
             vec![
                 end(EdgeType::Id, NodeType::CigarBrand, "Oliva"),
                 end(EdgeType::Id, NodeType::CigarBrandFamily, "Oliva"),
-                end(EdgeType::Id, NodeType::CigarBrandGroup, "Oliva"),
             ],
             Some("Oliva"),
         ),
@@ -882,57 +881,6 @@ fn edges_of_start_nodes_with_the_same_idf_are_independent() {
             ]
         );
         assert_eq!(deletions(&client), [brand, start].map(|v| deletion(RUN, v)));
-    }
-}
-
-/// The levels of the brands' hierarchy can have the same `idf`, and have edges of the same type: the
-/// one of a level is deleted and restored without the one of the other level.
-#[test]
-fn levels_of_the_brands_with_the_same_idf_are_independent() {
-    let [family, group, brand] = [
-        NodeType::CigarBrandFamily,
-        NodeType::CigarBrandGroup,
-        NodeType::CigarBrand,
-    ]
-    .map(|node_type| Node::new(node_type).with("v", "Oliva"));
-    let input = |of_family: bool, of_group: bool| {
-        let ends = [&family, &group].map(|node| (EdgeType::Id, node.clone()));
-        let mut graph = fact_with(URL, ends);
-        if of_family {
-            graph.add_edge(EdgeType::Sub, 1, 2);
-        }
-        if of_group {
-            let brand = graph.add_node(brand.clone());
-            graph.add_edge(EdgeType::Sub, 2, brand);
-        }
-        [graph]
-    };
-    let [family, group, brand] = [&family, &group, &brand].map(|v| typed(&v.r#type, "Oliva"));
-    let expected = |of_family: &str, of_group: &str| {
-        [
-            [family.clone(), of_family.into(), group.clone()],
-            [group.clone(), of_group.into(), brand.clone()],
-            edge(URL, "id", &family),
-            edge(URL, "id", &group),
-        ]
-    };
-    for (of_family, of_group, edge_types, lost) in [
-        (false, true, ("had_sub", "sub"), [&family, &group]),
-        (true, false, ("sub", "had_sub"), [&brand, &group]),
-    ] {
-        let client = client();
-        client.write(&input(true, true)).unwrap();
-        assert_eq!(edges(&client), expected("sub", "sub"));
-        let properties = edge_properties(&client);
-
-        let client = next_run(client, "run-2");
-        client.write(&input(of_family, of_group)).unwrap();
-        assert_eq!(edges(&client), expected(edge_types.0, edge_types.1));
-        assert_eq!(deletions(&client), lost.map(|v| deletion("run-2", v)));
-
-        client.write(&input(true, true)).unwrap();
-        assert_eq!(edges(&client), expected("sub", "sub"));
-        assert_eq!(edge_properties(&client), properties);
     }
 }
 
@@ -1665,53 +1613,38 @@ fn edges_of_a_review_are_deleted() {
     );
 }
 
-/// The `Fact` of a product has the brand without its group: the hierarchy above stays as it is.
+/// The `Fact` of a product has the brand without its family: the hierarchy above stays as it is.
 #[test]
 fn a_product_of_a_brand_keeps_the_hierarchy_of_the_brands() {
     const OWNER: &str = "https://x.com/owner";
-    const DECISION: &str = "https://x.com/decision";
     let node = |node_type, v: &str| Node::new(node_type).with("v", v);
     let brand = |v| node(NodeType::CigarBrand, v);
 
     let mut hierarchy = Graph::default();
     let owner = hierarchy.add_node(fact(OWNER));
-    let decision = hierarchy.add_node(fact(DECISION));
     let family = hierarchy.add_node(node(NodeType::CigarBrandFamily, "Oliva"));
     hierarchy.add_edge(EdgeType::Id, owner, family);
-    for (group, brands) in [
-        ("Nub", &["Nub"][..]),
-        ("Oliva", &["Oliva", "Oliva Serie V"]),
-    ] {
-        let group = hierarchy.add_node(node(NodeType::CigarBrandGroup, group));
-        hierarchy.add_edge(EdgeType::Id, decision, group);
-        hierarchy.add_edge(EdgeType::Sub, family, group);
-        for v in brands {
-            let brand = hierarchy.add_node(brand(v));
-            hierarchy.add_edge(EdgeType::Sub, group, brand);
-        }
+    for v in ["Nub", "Oliva"] {
+        let brand = hierarchy.add_node(brand(v));
+        hierarchy.add_edge(EdgeType::Sub, family, brand);
     }
     let client = client();
     client.write(&[hierarchy]).unwrap();
 
-    let chains = "MATCH (f:CigarBrandFamily)-[:sub]->(g:CigarBrandGroup)-[:sub]->(b:CigarBrand)
-        RETURN f.v, g.v, b.v ORDER BY g.v, b.v";
-    let expected = [
-        ["Oliva", "Nub", "Nub"],
-        ["Oliva", "Oliva", "Oliva"],
-        ["Oliva", "Oliva", "Oliva Serie V"],
-    ];
-    assert_eq!(texts(&client, chains), expected);
+    let brands = "MATCH (f:CigarBrandFamily)-[:sub]->(b:CigarBrand) RETURN f.v, b.v ORDER BY b.v";
+    let expected = [["Oliva", "Nub"], ["Oliva", "Oliva"]];
+    assert_eq!(texts(&client, brands), expected);
     let before = edge_properties(&client);
 
     let client = next_run(client, "run-2");
     client
         .write(&[fact_with(URL, [(EdgeType::Id, brand("Oliva"))])])
         .unwrap();
-    assert_eq!(texts(&client, chains), expected);
-    assert_eq!(count(&client, "()-[:sub]->()"), 5);
+    assert_eq!(texts(&client, brands), expected);
+    assert_eq!(count(&client, "()-[:sub]->()"), 2);
     assert_eq!(edge_properties(&client)[..before.len()], before);
     assert_eq!(count(&client, "()-[:edgeDeleted]->()"), 0);
-    assert_eq!(count(&client, "(:CigarBrand)"), 3);
+    assert_eq!(count(&client, "(:CigarBrand)"), 2);
 }
 
 #[test]

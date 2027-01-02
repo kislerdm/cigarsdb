@@ -39,13 +39,13 @@ Every role makes as few decisions as possible, see the `interactions` skill.
 │   │   ├── repoRecommendation/ crate adapter_repo_recommendation: Postgres 19 client for user requests and feedback
 │   │   └── cli/               crate adapter_cli: common command-line interface every extractor runs through
 │   ├── extractor/<source>/    one binary crate per source in sources.yaml (extractor_<source>)
-│   ├── extractor/values/      library crate extractor_values: conversions of source values that several extractors need
+│   ├── extractor/values/      library crate extractor_values: conversions of source values that several extractors need, and transformers from the `Raw` nodes to the ones of the vault
 │   ├── merger/                crate merger: AWS Lambda merging one source .rl into the vault
 │   └── api/                   crate api: AWS Lambda serving HTML, JSON and MCP
 │       └── website/           web UI artifacts (htmx): templates/, static/
 ├── website/
 │   └── lp/                    static landing page deployed to GitHub Pages
-├── cigarBrandGroups.csv       mapping of the values of CigarBrand to their CigarBrandGroup
+├── cigarBrandGroups.csv       draft mapping of the brands as the sources spell them (column `CigarBrand.v`) to the `CigarBrand` of the vault (column `CigarBrandGroup.v`)
 └── sources.yaml               list of data sources
 ```
 
@@ -135,6 +135,8 @@ Each open item has a suggested default where one is available. Confirm with the 
 
 | Decision | Suggested default |
 |---|---|
+| Which app runs the transformers of `extractor/values` | the merger: the databases of the sources keep the `Raw` nodes only |
+| Cuban brands that share the name with a brand of another owner, e.g. Cohiba | own `CigarBrand`, e.g. "Cohiba (Cuban)" |
 | HTTP framework for `api` on Lambda | `axum` with `lambda_http` |
 | HTML template engine | `askama` (templates stay plain `.html` files) |
 | Postgres driver | `sqlx` with compile-time-checked queries in offline mode |

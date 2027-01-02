@@ -1,1 +1,1 @@
-CigarBrandGroup: brands of one name, e.g. all "Rocky Patel ...", are one group. The mapping is in cigarBrandGroups.csv, decided by the user.
+Reverted by 2027-01-02-brand-hierarchy: `CigarBrandGroup` is the brands of one name, mapped in cigarBrandGroups.csv.

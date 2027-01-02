@@ -12,6 +12,7 @@ You review graph-related changes in the cigarsdb repository. You fix what you fi
    - no `apoc.`, `gds.` or other plugin calls anywhere (`grep -rn "apoc\." knowledgeGraph` must find nothing);
    - values are parameters, never interpolated; labels and types come from fixed enums;
    - labels, properties and edge types are spelled as in the README and connect the node types the README allows;
+   - the database of a source has the `Raw` node types for every type that has one, e.g. `CigarBrandRaw`, and the vault has no `Raw` node. A `Raw` type has the properties, `idf` keys and edges of its counter-type;
    - `idf` does not contain or depend on the label, so that a label can be renamed without updating any stored `idf`;
    - nodes are never looked up, grouped or compared by `idf` alone, e.g. `CigarName` and `Vitola` "Toro" have the same one;
    - the types without key values, e.g. `Flavored`, have no `idf` and no properties: they are matched by the label alone, never by a null `idf`, and have at most one node. Only `NodeType::has_idf` makes the distinction;

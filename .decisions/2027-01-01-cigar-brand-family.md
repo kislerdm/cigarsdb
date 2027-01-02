@@ -1,1 +1,1 @@
-CigarBrandFamily: owner of groups, only if a `Fact` backs it, e.g. the owner's site. Only the decision's `Fact` links to groups.
+Reverted by 2027-01-02-brand-hierarchy: `CigarBrandFamily` is the owner of groups, and only the decision's `Fact` links to groups.

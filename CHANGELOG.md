@@ -37,7 +37,8 @@
 - Added the run of the extractor `cigarworld`: it pages the cigar listing, fetches each series, brand and cigar page once, with at most `ccSeriesLimit` (default 5) and `ccCigarLimit` (default 10) concurrent requests, both set in `config` or the file of `configPath`, and stores them batch by batch; it logs failed pages, everything left out and the series that do not list the number of articles they state, stops after 20 requests in a row without a page, and fails if pages were lost or no cigar was stored.
 - Added the optional texts `score`, `date` and `source` to the node `Review`, and the optional property `weight` to every edge `experience`: an edge with a changed `weight` is a new edge, and the previous one is kept as `had_experience` with its `weight`.
 - Added the German names of the countries, "Haiti" and "Iran", and the German placeholders, e.g. "unbekannt / geheim", to the library `values` of the extractors; the placeholders are used for German sources only.
-- Added the hierarchy of the cigar brands to the data model and the adapter `repoGraph`: the nodes `CigarBrandFamily` and `CigarBrandGroup`, and the edge `sub` from a family to its groups, and from a group to its brands.
+- Added the hierarchy of the cigar brands to the data model and the adapter `repoGraph`: the node `CigarBrandFamily`, and the edge `sub` from a family to its brands.
+- Added the `Raw` node types of the databases of the sources, e.g. `CigarBrandRaw`, and the transformers that normalize them for the vault, to the specification in `README.md`; they are not implemented yet.
 
 ## 0.5.0 - 2026-11-23
 

@@ -46,9 +46,9 @@ C4Container
     title Data collection from the "Data SourceX" container diagram
     Container_Ext(website, "Raw Data Source X", "Website", "Contains the raw source data")
     Container(extractor, "Collector", "GitHub Actions Runner", "Retrieves the data from a single data source, converts them to the data model and writes them on disk.")
-    ContainerDb(sourceDb, "Data Source X", ".rl file, GitHub Actions Runner FS", "Preserves standardized data from a single data source.")
+    ContainerDb(sourceDb, "Data Source X", ".rl file, GitHub Actions Runner FS", "Preserves the original data from a single data source.")
     Container(injectionRepoSync, "Synchronizer", "aws s3sync client, GitHub Actions Runner", "Sync the data with the s3 object.")
-    ContainerDb(sourceDbRepo, "Data Source X", "aws s3", "Versions standardized data from a single data source.")
+    ContainerDb(sourceDbRepo, "Data Source X", "aws s3", "Versions the original data from a single data source.")
     Rel(extractor, website, "Reads from", "sync / HTTPS, html, json")
     Rel(extractor, sourceDb, "Reads from / Writes to", "sync / syscall, *.rl - neo4j compatible")
     Rel(injectionRepoSync, sourceDb, "Reads from / Writes to", "sync / HTTPS, AWS SDK")
@@ -59,7 +59,7 @@ _Modus operandi_:
 
 1. The execution thread is started on schedule, it runs in the environment of the Ubuntu GitHub Actions runner.
 2. The `aws s3client` synchronizes the sourceX.rl from `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl` to the runner's filesystem `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
-3. The `extractor` located at `file://knowledgeGraph/extract/cigar/{{sourceX}}/` fetches raw data from the "Raw Data Source X" system, converts them to the [Data Model](#data-model) with the original values preserved, and stores to `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
+3. The `extractor` located at `file://knowledgeGraph/extract/cigar/{{sourceX}}/` fetches raw data from the "Raw Data Source X" system, converts them to the [Data Model](#data-model) with the original values preserved and stores to `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl`.
 4. The `aws s3client` synchronizes the sourceX.rl from the runner's filesystem `file://knowledgeGraph/extract/cigar/{{sourceX}}/{{sourceX}}.rl` to `s3://org.cigarsdb/knowledgeGraph/cigar/{{sourceX}}.rl`.
 
 ### Data Vault
@@ -398,12 +398,19 @@ It takes texts and plain values, and depends on no app and no adapter. Texts are
 
 - `is_placeholder`: whether a text stands for a missing value, e.g. "N/A", or "Various".
 - `is_german_placeholder`: the same for the German texts, e.g. "unbekannt / geheim", or "ohne". Only the extractors of German sources use it, in addition.
-- `tobacco`: the `v` of the `CigarTobaccoLeafType` and of the `Country` nodes of the description of a tobacco:
+- `tobacco`: the `v` of the `CigarTobaccoLeafTypeRaw` and of the `CountryRaw` nodes of the description of a tobacco:
   - a placeholder gives neither;
   - a text of nothing but countries, by name or adjective, separated by spaces, punctuation or "and", gives the countries only;
   - any other text is one leaf type, and gives the countries that it names as whole words as well, adjectives excluded. A text with "seed" or "sandwich" gives no country.
 - `millimetres_per`, `millimetres`: the `mm` of `Length` from a unit, i.e. inches, `cm` or `mm`, and a decimal number, rounded to 0.001 mm. A missing unit is not guessed: `INCH` is for a source known to use inches. A length out of 50 to 300 mm is not read.
 - `ring_gauge`: a positive integer written with digits.
+- The results correspond to the raw values, i.e., properties of the nodes with the `Raw` suffix (e.g., `CountryRaw`).
+
+###### transformers
+
+The component is defined in `../knowledgeGraph/extractor/values/transformers` to carry the data interface between the individual source's knowledge graph and the merged vault.
+
+It transforms the results of applying the logic of the [`values`](#values) library to normalize the knowledge graph and prepare it for the merging step.
 
 ### API
 
@@ -448,10 +455,7 @@ Nodes:
   # cigar's brand, e.g., Montecristo
   CigarBrand:
     v: string
-  # group of the cigar brands of one name, e.g., Rocky Patel for "Rocky Patel Cigars", and "Rocky Patel Decade"
-  CigarBrandGroup:
-    v: string
-  # owner of the brand groups, top level of the brands' hierarchy, e.g., Oliva for the groups Oliva, and Nub
+  # owner of the brands, top level of the brands' hierarchy, e.g., Oliva for the brands Oliva, and Nub
   CigarBrandFamily:
     v: string
   # manufacture factory, e.g., AJ Fernandez factory
@@ -562,7 +566,6 @@ Edges:
   - Fact-[:id]->CigarName
   - Fact-[:id]->CigarSeries
   - Fact-[:id]->CigarBrand
-  - Fact-[:id]->CigarBrandGroup
   - Fact-[:id]->CigarBrandFamily
   - Fact-[:id]->BeverageBrand
   - Fact-[:id]->BeverageName
@@ -627,8 +630,7 @@ Edges:
   - Review-[:reviews]->CigarSeries
   - Review-[:reviews]->BeverageName
   - Review-[:reviews]->BeverageBrand
-  - CigarBrandFamily-[:sub]->CigarBrandGroup
-  - CigarBrandGroup-[:sub]->CigarBrand
+  - CigarBrandFamily-[:sub]->CigarBrand
 ```
 
 - Every node is identified by two separate criteria: its label, i.e. the node's type, and the attribute `idf`, which is required except for the types without key values. The `idf` does not contain the label, so that a label can be renamed without updating any stored `idf`. The nodes with the same type and `idf` are merged into one. The nodes of different types can have the same `idf`, e.g., `CigarName` and `Vitola` "Toro", and stay different nodes.
@@ -649,10 +651,8 @@ Edges:
   - Price history: the unchanged price updates `lastCheckedAt` of its node, and the changed price is a new node next to the existing ones. The `Fact` is connected to the current price with `price`, and to the previous ones with `had_price`: a query of the price history reads both. The latest `lastCheckedAt` marks the current price, unless the `Fact` has no edge `price`: then it has no current price.
   - `url` of a `Fact` is unique per item: if a page describes several cigars, or has several reviews, the extractor adds a `#fragment` to the `url`.
   - Note: it is assumed that there is a dedicated `Fact` per `Review`, or `Description`. Every `Review`, `Description` and `Price` is connected to exactly one `Fact`.
-- The hierarchy of the cigar brands is `CigarBrandFamily-[:sub]->CigarBrandGroup-[:sub]->CigarBrand`:
-  - `CigarBrandFamily` is created only if a `Fact` backs it, e.g., the website of the brands' owner. The `Fact` is connected to the family, and not to its groups.
-  - `CigarBrandGroup` is backed by the user's decision: the `url` of its `Fact` points to the decision's file in `.decisions/`. No other `Fact` is connected to a group. A group can have no family.
-  - The `Fact` of a product is connected to its `CigarBrand` only, and not to the group, or the family.
+  - `CigarBrandFamily` is created only if a `Fact` backs it, e.g., the website of the brands' owner. The `Fact` is connected to the family, and not to its brands.
+  - The `Fact` of a product is connected to its `CigarBrand` only, and not to the family.
 - Every edge has the system field `identifier` with uuidV7 set upon creation.
 - The type of every edge is changed upon deletion: the string `had_` is prefixed to the original value.
 - The type of every deleted edge is changed upon recreating: the prefix `had_` is removed.
@@ -668,6 +668,20 @@ Edges:
   - `nodeUpdated`: indicates that a knowledge graph node's properties were modified. It keeps all the properties of the node before its mutation to allow rollback.
   - `edgeCreated`: indicates that an edge between two knowledge graph's nodes was created. It connects the `Commit` node with the star and end nodes of the created edge. It is recorded in the vault only, not in the databases of the individual Data Sources: their edges are dated by the uuidV7 in `identifier`.
   - `edgeDeleted`: indicates that an edge between two knowledge graph's nodes was deleted. It connects the `Commit` node with the star and end nodes of the deleted edge, one edge per `Commit` and node. It is recorded in the databases of the individual Data Sources as well. The recreation of a deleted edge is recorded as its creation, i.e. not in the individual Data Sources.
+- Every node type has the "Raw" counter-type used by [extractors](#extractors) to record fetched data from the [source](sources.yaml), e.g., `CigarBrandRaw`, `CigarNameRaw`.
+- A `Raw` type has the same properties, `idf` key values and edges as its counter-type, e.g., `Fact-[:id]->CigarBrandRaw`, and `Review-[:reviews]->CigarBrandRaw`.
+- The nodes without `Raw` counter-types:
+  - `Fact`
+  - `Image`
+  - `Video`
+  - `Review`
+  - `CigarBrandFamily`
+  - `CigarBoxpressed`
+  - `CigarShortfiller`
+  - `Discontinued`
+  - `Flavored`
+  - `Description`
+- The knowledge graph vault that merges data from all extracted sources only maintains nodes without the suffix `Raw`.
 
 ### Users Feedback
 

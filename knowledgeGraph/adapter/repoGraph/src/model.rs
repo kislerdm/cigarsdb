@@ -63,7 +63,6 @@ text_enum! {
         CigarName => "CigarName",
         CigarSeries => "CigarSeries",
         CigarBrand => "CigarBrand",
-        CigarBrandGroup => "CigarBrandGroup",
         CigarBrandFamily => "CigarBrandFamily",
         CigarManufacturer => "CigarManufacturer",
         CigarBlendMaster => "CigarBlendMaster",
@@ -248,7 +247,6 @@ impl NodeType {
             Self::CigarName
             | Self::CigarSeries
             | Self::CigarBrand
-            | Self::CigarBrandGroup
             | Self::CigarBrandFamily
             | Self::CigarManufacturer
             | Self::CigarBlendMaster
@@ -308,11 +306,11 @@ impl NodeType {
 pub(crate) const EDGES: &[(NodeType, EdgeType, &[NodeType])] = {
     use NodeType::{
         BeverageBody, BeverageBrand, BeverageName, BeverageStrength, CigarBlendMaster, CigarBody,
-        CigarBoxpressed, CigarBrand, CigarBrandFamily, CigarBrandGroup, CigarManufacturer,
-        CigarName, CigarSeries, CigarShortfiller, CigarStrength, CigarTobaccoAge,
-        CigarTobaccoLeafType, CigarTobaccoProperty, Country, Description, Discontinued, Fact,
-        Flavor, Flavored, FoodBody, FoodBrand, FoodName, FoodStrength, Image, Length, Place, Price,
-        Review, RingGauge, Video, Vitola, WeatherCondition,
+        CigarBoxpressed, CigarBrand, CigarBrandFamily, CigarManufacturer, CigarName, CigarSeries,
+        CigarShortfiller, CigarStrength, CigarTobaccoAge, CigarTobaccoLeafType,
+        CigarTobaccoProperty, Country, Description, Discontinued, Fact, Flavor, Flavored, FoodBody,
+        FoodBrand, FoodName, FoodStrength, Image, Length, Place, Price, Review, RingGauge, Video,
+        Vitola, WeatherCondition,
     };
     const LEAF: &[NodeType] = &[
         CigarTobaccoLeafType,
@@ -328,7 +326,6 @@ pub(crate) const EDGES: &[(NodeType, EdgeType, &[NodeType])] = {
                 CigarName,
                 CigarSeries,
                 CigarBrand,
-                CigarBrandGroup,
                 CigarBrandFamily,
                 BeverageBrand,
                 BeverageName,
@@ -390,8 +387,7 @@ pub(crate) const EDGES: &[(NodeType, EdgeType, &[NodeType])] = {
                 BeverageBrand,
             ],
         ),
-        (CigarBrandFamily, EdgeType::Sub, &[CigarBrandGroup]),
-        (CigarBrandGroup, EdgeType::Sub, &[CigarBrand]),
+        (CigarBrandFamily, EdgeType::Sub, &[CigarBrand]),
     ]
 };
 

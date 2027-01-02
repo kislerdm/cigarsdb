@@ -412,7 +412,6 @@ mod tests {
             (NodeType::CigarName, TEXT),
             (NodeType::CigarSeries, TEXT),
             (NodeType::CigarBrand, TEXT),
-            (NodeType::CigarBrandGroup, TEXT),
             (NodeType::CigarBrandFamily, TEXT),
             (NodeType::CigarManufacturer, TEXT),
             (NodeType::CigarBlendMaster, TEXT),

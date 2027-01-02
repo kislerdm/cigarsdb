@@ -344,17 +344,16 @@ fn rejects_combination_not_in_the_data_model() {
     );
 }
 
-/// `CigarBrandFamily-[:sub]->CigarBrandGroup-[:sub]->CigarBrand` has no other direction, and no
-/// shortcut.
+/// `CigarBrandFamily-[:sub]->CigarBrand` has no other direction, and no other start or end.
 #[test]
 fn rejects_a_wrong_hierarchy_of_the_brands() {
-    use NodeType::{CigarBrand, CigarBrandFamily, CigarBrandGroup, Fact};
+    use NodeType::{CigarBrand, CigarBrandFamily, Fact};
     for (from, to) in [
-        (CigarBrand, CigarBrandGroup),
-        (CigarBrandGroup, CigarBrandFamily),
-        (CigarBrandFamily, CigarBrand),
-        (CigarBrandGroup, CigarBrandGroup),
-        (Fact, CigarBrandGroup),
+        (CigarBrand, CigarBrandFamily),
+        (CigarBrand, CigarBrand),
+        (CigarBrandFamily, CigarBrandFamily),
+        (Fact, CigarBrand),
+        (Fact, CigarBrandFamily),
     ] {
         let mut graph = valid_graph();
         let [start, end] = [from, to].map(|node_type| {
