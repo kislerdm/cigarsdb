@@ -7,3 +7,8 @@ target/
 .terraform/
 *.tfstate
 *.tfstate.*
+# local databases and drafts
+knowledgeGraph/extractor/data/
+# build output of a run with the crate as the target directory
+knowledgeGraph/extractor/*/release/
+knowledgeGraph/extractor/*/.rustc_info.json
