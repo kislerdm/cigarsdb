@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["adapter/*", "extractor/*"]
+# local databases and drafts, not a crate
+exclude = ["extractor/data"]
 
 [workspace.package]
 version = "0.0.0"
